@@ -49,3 +49,84 @@ cp frontend/.env.example frontend/.env
 - [ ] The health endpoint and starter screen load locally.
 
 Continue with the [online tutorial](https://learn.datalumina.com/docs/invoice-review).
+
+## Azure OpenAI connection check
+
+### Outcome
+
+The Azure OpenAI application service sends a prompt to the configured Azure AI
+Foundry deployment. The OpenAI SDK client is contained inside its provider
+adapter, so callers receive a small, provider-independent completion model.
+
+### Why
+
+Connection details and credentials belong in `backend/.env`, loaded only by
+`app.config`. This avoids copying credentials into scripts or application code
+and leaves the service ready for the later document-review and GL-suggestion
+workflows.
+
+### Commands
+
+```bash
+cd backend
+uv run --locked --no-sync ruff check app ../playground
+uv run --locked --no-sync python ../playground/check_azure_openai_service.py
+```
+
+### What you should observe
+
+The check makes one chat-completion request using `AZURE_OPENAI_ENDPOINT`,
+`AZURE_OPENAI_API_KEY`, and `AZURE_OPENAI_DEPLOYMENT` from `backend/.env`. It
+prints the configured deployment name and a non-empty response. The default
+prompt asks for `INVOICE_REVIEW_CONNECTION_OK`.
+
+### Provider usage and cleanup
+
+Each run makes one token-metered Azure OpenAI request and sends no document or
+local file. It writes no local output, so no cleanup command is needed. Run it
+only against the local fictional/demo configuration; the subscription's Azure
+OpenAI pricing and retention settings apply.
+
+## Document Intelligence provider check
+
+### Outcome
+
+The application service chooses `prebuilt-invoice` for invoices and
+`prebuilt-receipt` for receipts. The Azure adapter validates its SDK-free JSON
+with Pydantic, then returns a normalized, typed financial-document extraction.
+
+### Why
+
+Invoices and receipts use different prebuilt schemas. The shared Pydantic model
+keeps values, source text, confidence, and provenance together while allowing
+receipt merchant, transaction date, and total to map deterministically to the
+common vendor, invoice-date, and invoice-total fields. Keeping model selection
+in a small service makes that policy visible, while keeping the Azure client in
+the adapter prevents Azure SDK types from entering the application layer.
+
+### Commands
+
+```bash
+cd backend
+uv run --locked --no-sync ruff check app ../playground
+uv run --locked --no-sync python ../playground/analyze_document_intelligence_samples.py
+uv run --locked --no-sync python ../playground/analyze_document_intelligence_samples.py --all
+```
+
+### What you should observe
+
+The default playground check prints raw field JSON and normalized Pydantic JSON
+for the fictional English invoice `01-en-happy-classic.pdf` using
+`prebuilt-invoice` and the fictional Dutch fuel receipt
+`13-nl-fuel-receipt.png` using `prebuilt-receipt`. Add `--all` to evaluate all
+12 invoices and the receipt.
+
+### Provider usage and cleanup
+
+The default playground run makes two analyze requests across two one-page
+documents. The `--all` corpus run makes 13 requests across 14 pages. Both stay
+within the F0 tier's first-two-pages-per-document limit, 500-page monthly
+allowance, one-request-per-second limit, and the application's 4 MB upload
+policy. It writes no local output files. Azure retains analyze responses for up
+to 24 hours, then removes them automatically; no local cleanup command is
+required. Do not run it against real invoices or receipts.
