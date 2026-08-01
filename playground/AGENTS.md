@@ -25,7 +25,9 @@ sys.path.append(
     str((REPOSITORY_ROOT := Path(__file__).resolve().parents[1]) / "backend")
 )
 
-from app.pipeline.classification import DocumentClassifier  # noqa: E402
+from app.services.document_classification_service import (  # noqa: E402
+    DocumentClassificationService,
+)
 ```
 
 Keep these rules so Ruff and basedpyright stay clean:

@@ -102,14 +102,3 @@ def require_gl_account(code: GlAccountCode | str) -> GlAccount:
     if account is None:
         raise ValueError(f"Unknown GL account code: {code}")
     return account
-
-
-def format_catalog_for_prompt() -> str:
-    """Render the catalog as the model's closed set of allowed choices."""
-
-    lines = ["General-ledger catalog (choose exactly one code):"]
-    lines.extend(
-        f"- {account.code.value}: {account.name} — {account.description}"
-        for account in GENERAL_GL_CATALOG
-    )
-    return "\n".join(lines)

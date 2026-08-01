@@ -18,7 +18,13 @@ sys.path.append(
     str((REPOSITORY_ROOT := Path(__file__).resolve().parents[1]) / "backend")
 )
 
-from app.pipeline.classification import DocumentClassifier  # noqa: E402
+from app.config import get_settings  # noqa: E402
+from app.providers.azure_openai_responses import (  # noqa: E402
+    AzureOpenAIResponsesProvider,
+)
+from app.services.document_classification_service import (  # noqa: E402
+    DocumentClassificationService,
+)
 
 nest_asyncio.apply()
 
@@ -40,7 +46,13 @@ def expected_document_types() -> dict[str, str]:
 def main() -> None:
     """Classify the samples selected in this file and print each comparison."""
 
-    classifier = DocumentClassifier()
+    settings = get_settings()
+    provider = AzureOpenAIResponsesProvider(
+        endpoint=settings.azure_openai_endpoint,
+        deployment_name=settings.azure_openai_deployment,
+        api_key=settings.azure_openai_api_key,
+    )
+    classifier = DocumentClassificationService(provider)
     expected_types = expected_document_types()
     samples_directory = REPOSITORY_ROOT / "samples" / "generated"
     correct = 0

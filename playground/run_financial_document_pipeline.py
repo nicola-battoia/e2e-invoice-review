@@ -57,7 +57,6 @@ def main() -> None:
         previous_request_started_at = monotonic()
 
         context = pipeline.run(samples_directory / filename)
-        context.gl_suggestion
         if (
             context.classification is None
             or context.extraction is None

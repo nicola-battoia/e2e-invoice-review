@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.accounting.schemas import GlSuggestion
 from app.invoices.validation import ValidationIssue
-from app.pipeline.classification import DocumentClassification
+from app.schemas.document_classification import DocumentClassification
 from app.schemas.document_intelligence import DocumentIntelligenceField
 from app.schemas.financial_document import FinancialDocumentExtractionResult
 

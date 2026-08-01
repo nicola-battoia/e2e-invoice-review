@@ -1,15 +1,16 @@
 """Application service for provider-independent GL suggestions."""
 
+import json
 from decimal import Decimal
-from typing import Protocol
 
-from app.accounting.catalog import require_gl_account
+from app.accounting.catalog import GENERAL_GL_CATALOG, require_gl_account
 from app.accounting.schemas import (
     GlCategorizationInput,
     GlLineItemInput,
     GlModelOutput,
     GlSuggestion,
 )
+from app.providers.structured_output import StructuredOutputProvider
 from app.schemas.financial_document import (
     ExtractionField,
     FinancialDocumentExtractionResult,
@@ -17,25 +18,36 @@ from app.schemas.financial_document import (
     Money,
     ReceiptExtraction,
 )
-
-
-class GlCategorizationProvider(Protocol):
-    """Provider contract used by the GL categorization service."""
-
-    def suggest(self, categorization_input: GlCategorizationInput) -> GlModelOutput:
-        """Return a strict model suggestion from normalized financial fields."""
+from app.services.prompts.gl_categorization import (
+    GL_CATEGORIZATION_INSTRUCTIONS,
+    GL_CATEGORIZATION_USER_PROMPT,
+)
 
 
 class GlCategorizationService:
     """Prepare model input and resolve its output against the fixed catalog."""
 
-    def __init__(self, provider: GlCategorizationProvider) -> None:
+    def __init__(self, provider: StructuredOutputProvider) -> None:
         self._provider = provider
 
     def suggest(self, extraction: FinancialDocumentExtractionResult) -> GlSuggestion:
         """Return a catalog-backed suggestion for one normalized extraction."""
 
-        model_output = self._provider.suggest(build_gl_categorization_input(extraction))
+        categorization_input = build_gl_categorization_input(extraction)
+        payload = {
+            "catalog": [
+                account.model_dump(mode="json") for account in GENERAL_GL_CATALOG
+            ],
+            "document": categorization_input.model_dump(mode="json"),
+        }
+        model_output = self._provider.generate(
+            instructions=GL_CATEGORIZATION_INSTRUCTIONS,
+            user_parts=(
+                GL_CATEGORIZATION_USER_PROMPT,
+                json.dumps(payload, indent=2),
+            ),
+            output_type=GlModelOutput,
+        )
         account = require_gl_account(model_output.account_code)
         return GlSuggestion(
             account_code=account.code,

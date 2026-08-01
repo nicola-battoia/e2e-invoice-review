@@ -54,31 +54,32 @@ Continue with the [online tutorial](https://learn.datalumina.com/docs/invoice-re
 
 ### Outcome
 
-The Azure OpenAI application service sends a prompt to the configured Azure AI
-Foundry deployment. The OpenAI SDK client is contained inside its provider
-adapter, so callers receive a small, provider-independent completion model.
+The shared Azure OpenAI Responses provider sends reusable prompt text to the
+configured Azure AI Foundry deployment and validates strict structured output.
+PydanticAI and Azure client types remain contained inside the adapter.
 
 ### Why
 
 Connection details and credentials belong in `backend/.env`, loaded only by
 `app.config`. This avoids copying credentials into scripts or application code
-and leaves the service ready for the later document-review and GL-suggestion
-workflows.
+and leaves the same provider ready for document classification and GL suggestion.
+Prompt text lives separately under `app/services/prompts/`, so application
+services can reuse it with another structured-output provider.
 
 ### Commands
 
 ```bash
 cd backend
 uv run --locked --no-sync ruff check app ../playground
-uv run --locked --no-sync python ../playground/check_azure_openai_service.py
+uv run --locked --no-sync python ../playground/check_azure_openai_responses.py
 ```
 
 ### What you should observe
 
-The check makes one chat-completion request using `AZURE_OPENAI_ENDPOINT`,
+The check makes one Responses request using `AZURE_OPENAI_ENDPOINT`,
 `AZURE_OPENAI_API_KEY`, and `AZURE_OPENAI_DEPLOYMENT` from `backend/.env`. It
-prints the configured deployment name and a non-empty response. The default
-prompt asks for `INVOICE_REVIEW_CONNECTION_OK`.
+prints the configured deployment name and the strict status
+`INVOICE_REVIEW_CONNECTION_OK`. The script has no command-line arguments.
 
 ### Provider usage and cleanup
 
@@ -137,7 +138,8 @@ required. Do not run it against real invoices or receipts.
 
 The first pipeline step sends a fictional PDF, PNG, or JPEG to the configured Azure OpenAI
 deployment through the Responses API. PydanticAI constrains the provider response to one
-strict field whose value is `invoice`, `receipt`, or `other`.
+strict field whose value is `invoice`, `receipt`, or `other`. A dedicated classification service
+validates the file, imports its reusable prompt, and calls the shared structured-output provider.
 
 ### Why
 
@@ -145,7 +147,8 @@ Classification happens before Document Intelligence model selection, so an invoi
 routed to `prebuilt-invoice` and a receipt to `prebuilt-receipt`. The `other` label prevents
 an unrelated or unreadable upload from being forced into a financial-document workflow.
 Keeping the output to one provider-independent Pydantic model makes this step easy to inspect
-and reuse in the later pipeline orchestration.
+and reuse in later orchestration. The pipeline step itself only controls sequencing and the
+unsupported-`other` branch; it does not construct clients, read settings, or contain prompts.
 
 ### Commands
 
@@ -198,7 +201,8 @@ The GL step sends only normalized financial fields—not the source document, ra
 validation findings—to Azure OpenAI. Strict structured output selects one code from a fixed
 ten-account tutorial catalog and includes a confidence plus a short reason. Application code
 resolves the official account name from the catalog, so the model cannot create accounting policy
-or mark its suggestion as approved.
+or mark its suggestion as approved. Its service imports reusable prompt text from
+`app/services/prompts/gl_categorization.py` and supplies the catalog plus document fields as JSON.
 
 ### Why
 
@@ -206,6 +210,8 @@ Each pipeline step has one reason to change and declares the context it requires
 remain inside provider adapters, while ordinary Python owns VAT, arithmetic, the GL catalog, and
 company policy. That separation lets later orchestration consume normalized extraction, structured
 issues, and a reviewable suggestion without allowing a model response to become business policy.
+Classification and GL categorization share one Azure Responses adapter, while their independent
+services own their inputs, prompts, output schemas, and post-response rules.
 
 ### Commands
 
