@@ -1,5 +1,6 @@
 """Application configuration boundaries."""
 
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -7,6 +8,18 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIRECTORY = Path(__file__).resolve().parents[1]
+
+
+@dataclass(frozen=True, slots=True)
+class AppConfig:
+    """Fixed Northstar tutorial policy that is not environment-specific."""
+
+    expected_customer_name: str = "Northstar Facilities B.V."
+    expected_customer_vat_id: str = "NL00449544B01"
+    min_field_confidence: float = 0.80
+
+
+APP_CONFIG = AppConfig()
 
 
 class Settings(BaseSettings):

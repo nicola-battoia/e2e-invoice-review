@@ -130,3 +130,118 @@ allowance, one-request-per-second limit, and the application's 4 MB upload
 policy. It writes no local output files. Azure retains analyze responses for up
 to 24 hours, then removes them automatically; no local cleanup command is
 required. Do not run it against real invoices or receipts.
+
+## Azure OpenAI document classification
+
+### Outcome
+
+The first pipeline step sends a fictional PDF, PNG, or JPEG to the configured Azure OpenAI
+deployment through the Responses API. PydanticAI constrains the provider response to one
+strict field whose value is `invoice`, `receipt`, or `other`.
+
+### Why
+
+Classification happens before Document Intelligence model selection, so an invoice can be
+routed to `prebuilt-invoice` and a receipt to `prebuilt-receipt`. The `other` label prevents
+an unrelated or unreadable upload from being forced into a financial-document workflow.
+Keeping the output to one provider-independent Pydantic model makes this step easy to inspect
+and reuse in the later pipeline orchestration.
+
+### Commands
+
+```bash
+cd backend
+uv sync --locked
+uv run --locked --no-sync ruff check app ../playground
+uv run --locked --no-sync python ../playground/classify_document_samples.py
+```
+
+### What you should observe
+
+The playground evaluator has no command-line arguments. It reads its three selected filenames
+from `SAMPLE_FILENAMES`, prints the expected and actual label for each document, and finishes
+with `Matched 3/3 selected samples.` when every classification matches the fictional manifest.
+Edit that tuple in the script to evaluate different generated samples.
+
+### Provider usage and cleanup
+
+The default evaluator makes three token-metered Azure OpenAI Responses requests: one PDF
+invoice, one scanned PNG invoice, and one PNG receipt. The source bytes are sent to the
+configured Azure deployment, and the subscription's pricing and retention settings apply.
+The script writes no output files, so no local cleanup is needed. Use only the fictional
+corpus under `samples/generated/`.
+
+### Checkpoint
+
+- [ ] The locked backend install succeeds with `pydantic-ai-slim[openai]==2.11.0`.
+- [ ] Ruff passes for `backend/app` and `playground`.
+- [ ] The selected invoice PDF, invoice image, and receipt image receive their expected labels.
+
+## Chained extraction, validation, and GL categorization
+
+### Outcome
+
+The financial-document pipeline now runs four explicit synchronous steps in order:
+classification, Document Intelligence extraction, deterministic validation, and Azure OpenAI GL
+categorization. The extraction step routes the strict classification to `prebuilt-invoice` or
+`prebuilt-receipt`, then keeps the existing provider-independent Pydantic mapping, source evidence,
+and raw diagnostic fields in the pipeline context. A classification of `other` stops before an
+extraction request is made.
+
+The validation step collects every error and warning without changing extracted values. Invoice
+rules validate the required identities and fields, supplier and customer EU VAT identifiers,
+Northstar customer identity, date order, positive totals, and subtotal-plus-VAT reconciliation.
+Receipt rules use their separate paid-expense policy. Both policies use a one-cent tolerance and
+warn when primary confidence is below 80 percent; invoices also warn when the PO is missing.
+
+The GL step sends only normalized financial fields—not the source document, raw Azure response, or
+validation findings—to Azure OpenAI. Strict structured output selects one code from a fixed
+ten-account tutorial catalog and includes a confidence plus a short reason. Application code
+resolves the official account name from the catalog, so the model cannot create accounting policy
+or mark its suggestion as approved.
+
+### Why
+
+Each pipeline step has one reason to change and declares the context it requires. Azure SDK types
+remain inside provider adapters, while ordinary Python owns VAT, arithmetic, the GL catalog, and
+company policy. That separation lets later orchestration consume normalized extraction, structured
+issues, and a reviewable suggestion without allowing a model response to become business policy.
+
+### Commands
+
+```bash
+cd backend
+uv run --locked --no-sync ruff check app ../playground
+uv run --locked --no-sync python ../playground/run_financial_document_pipeline.py
+```
+
+### What you should observe
+
+The evaluator has no command-line arguments. It reads five filenames from `SAMPLE_FILENAMES` and
+prints the classification, selected Document Intelligence model, representative normalized fields,
+line-item count, structured validation issues, and the suggested GL code, name, confidence, and
+reason. The happy invoice and receipt have no policy errors, while the invalid-VAT, total-mismatch,
+and missing-PO documents expose their matching corpus issue codes. Low-confidence warnings may also
+appear because they reflect the live extraction.
+
+The final lines are `Matched 5/5 selected pipeline samples.` when classification, extraction, and
+policy findings agree with the fictional manifest, followed by `Validated 5/5 GL suggestions
+against the fixed catalog.` Edit `SAMPLE_FILENAMES` to change this explicit spot check.
+
+### Provider usage and cleanup
+
+The default evaluator makes ten token-metered Azure OpenAI Responses requests—five document
+classifications and five text-only GL suggestions—and five Azure Document Intelligence analyze
+requests across five one-page fictional documents. Requests are sequential and respect the
+document-analysis F0 rate interval. The script writes no output files, so no local cleanup is
+needed. Use only the fictional corpus under `samples/generated/`; provider pricing and retention
+settings still apply.
+
+### Checkpoint
+
+- [ ] Ruff passes for the backend and playground scripts.
+- [ ] Invoices use `prebuilt-invoice`; the receipt uses `prebuilt-receipt`.
+- [ ] Normalized supplier, customer, VAT, dates, currency, totals, and line items are visible.
+- [ ] EU VAT, invoice arithmetic, receipt arithmetic, PO, and confidence findings are structured.
+- [ ] The five selected fictional samples match their expected policy codes.
+- [ ] Every GL suggestion resolves to one fixed catalog account with confidence and reasoning.

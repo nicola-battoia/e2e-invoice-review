@@ -1,0 +1,13 @@
+{
+  "executionEnvironments": [
+    {
+      "root": "backend",
+      "pythonVersion": "3.12"
+    },
+    {
+      "root": "playground",
+      "pythonVersion": "3.12",
+      "extraPaths": ["backend"]
+    }
+  ]
+}
