@@ -210,7 +210,7 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
       }
       volumes: [
         {
-          mountOptions: 'dir_mode=0770,file_mode=0660,uid=10001,gid=10001,cache=strict'
+          mountOptions: 'dir_mode=0770,file_mode=0660,uid=10001,gid=10001,cache=strict,nobrl'
           name: 'invoice-review-data'
           storageName: environmentStorageName
           storageType: 'AzureFile'

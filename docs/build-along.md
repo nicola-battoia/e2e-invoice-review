@@ -602,7 +602,8 @@ Container App. The identity pulls the image and resolves versionless Key Vault s
 SQLite and uploads retain their existing `backend/data/` location, mounted from the 5-GB file share.
 Single revision mode, one Uvicorn worker, and `minReplicas=1`/`maxReplicas=1` make the deployment's
 low-concurrency teaching boundary explicit. The Azure Files volume uses only Container Apps-supported
-UID, GID, file-mode, directory-mode, and strict-cache mount options.
+UID, GID, file-mode, directory-mode, strict-cache, and `nobrl` mount options. Disabling SMB byte-range
+lock requests is acceptable only for this enforced single-client test shape; never scale it out.
 
 ### Why
 

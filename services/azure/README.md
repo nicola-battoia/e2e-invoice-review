@@ -26,8 +26,10 @@ Within `rg-invoice-review`, the Bicep files add only the application-hosting res
 
 The Container App has one container, one Uvicorn worker, `1 vCPU / 2 GiB`, one active revision,
 `minReplicas=1`, `maxReplicas=1`, startup/readiness/liveness probes, and the file share mounted at
-`/app/backend/data`. The generated hostname is public DNS, but requests outside the configured CIDR
-are rejected at ingress before reaching the password page.
+`/app/backend/data`. The SMB mount uses `nobrl` because this single-client SQLite test deployment
+cannot rely on Azure Files byte-range locks; never scale it out. The generated hostname is public
+DNS, but requests outside the configured CIDR are rejected at ingress before reaching the password
+page.
 
 The deployment reuses the Azure OpenAI and Document Intelligence endpoints and deployments already
 configured in `backend/.env`. It does not create or modify either AI resource, create model
