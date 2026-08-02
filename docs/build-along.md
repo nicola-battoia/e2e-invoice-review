@@ -698,15 +698,34 @@ Document Intelligence and Azure AI/OpenAI and must not be deleted as application
 cleanup must resolve and remove only the application-hosting resources after explicit review. Key
 Vault soft delete retains its name for seven days.
 
+### Live deployment result — 2026-08-02
+
+The application is deployed in the existing `rg-invoice-review` resource group. Final revision
+`invoice-review--r20260802023050` is healthy with one replica and runs immutable image digest
+`sha256:80a76625ea5658ced58653f116a0fb54408fbac000d81c428356de9992491974`. The only ingress allow
+rule is the operator network's single-host IPv4 `/32`; the real hostname and address stay out of
+source control.
+
+An Azure-hosted ACR task outside that CIDR received `403` from `/`, `/login`, `/health`, and `/api`.
+From the allowlisted network, health, shared-password login, secure cookie flags, protected UI/API,
+docs, OpenAPI, document access, unsafe-redirect rejection, logout, and password rotation passed.
+The pre-rotation cookie returned `401` after the final deployment.
+
+A fictional upload survived a real revision restart with its database row and document hash intact.
+Live fictional provider checks covered classification, Document Intelligence extraction, independent
+review, deterministic validation, GL suggestion and selection, reviewer correction, approval,
+supplier-correction drafting, rejection, history, and deletion. Current-revision logs contained no
+runtime error lines or Key Vault secret values.
+
 ### Checkpoint
 
-- [ ] Ruff, TypeScript, ESLint, frontend production build, both Bicep builds, shell syntax, and
+- [x] Ruff, TypeScript, ESLint, frontend production build, both Bicep builds, shell syntax, and
   `git diff --check` pass without changing either dependency lockfile.
-- [ ] The image builds remotely from the committed Git SHA and the app deploys by digest.
-- [ ] The allowlisted network reaches health and login; a second network reaches neither.
-- [ ] Login failure, login success, protected API/docs/document access, logout, and password rotation
+- [x] The image builds remotely from the committed Git SHA and the app deploys by digest.
+- [x] The allowlisted network reaches health and login; a second network reaches neither.
+- [x] Login failure, login success, protected API/docs/document access, logout, and password rotation
   behave as documented.
-- [ ] The deployed revision has one container, one worker, one configured replica, and persistent
+- [x] The deployed revision has one container, one worker, one configured replica, and persistent
   `backend/data/` storage.
-- [ ] The complete fictional browser workflow passes and container logs expose no secrets.
-- [ ] A known-good ACR tag can be redeployed with `IMAGE_TAG_OVERRIDE`.
+- [x] The complete fictional browser workflow passes and container logs expose no secrets.
+- [x] A known-good ACR tag can be redeployed with `IMAGE_TAG_OVERRIDE`.
