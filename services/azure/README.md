@@ -9,9 +9,13 @@ This is a low-concurrency teaching deployment. It is not a production identity o
 design. In particular, SQLite remains on an SMB Azure Files mount and the app must stay at one
 Uvicorn worker and one configured replica.
 
-## Resources created
+## Existing project boundary
 
-The Bicep files create these resources in one resource group:
+The deployment is intentionally scoped to the existing `rg-invoice-review` resource group. That
+group already contains `di-invoice-review` and the Azure AI/OpenAI resource. The script verifies the
+group exists and refuses to create a resource group or deploy into a differently named group.
+
+Within `rg-invoice-review`, the Bicep files add only the application-hosting resources:
 
 - Azure Container Registry Basic with its admin account disabled
 - StorageV2 Standard LRS, a 5-GB SMB share, and seven-day share soft delete
@@ -25,14 +29,15 @@ The Container App has one container, one Uvicorn worker, `1 vCPU / 2 GiB`, one a
 `/app/backend/data`. The generated hostname is public DNS, but requests outside the configured CIDR
 are rejected at ingress before reaching the password page.
 
-The deployment reuses the Azure OpenAI and Document Intelligence resources already configured in
-`backend/.env`. It does not create model deployments or consume either provider during deployment.
+The deployment reuses the Azure OpenAI and Document Intelligence endpoints and deployments already
+configured in `backend/.env`. It does not create or modify either AI resource, create model
+deployments, or consume either provider during infrastructure deployment.
 
 ## Prerequisites
 
 - Azure CLI with an authenticated subscription
-- Permission to create resource groups/resources and role assignments. `Owner` or `Contributor`
-  plus `User Access Administrator` is sufficient for this isolated test resource group.
+- Permission to create resources and role assignments inside the existing `rg-invoice-review`.
+  `Owner`, or `Contributor` plus `User Access Administrator`, is sufficient.
 - `git`, `openssl`, and Python 3 available locally
 - A committed, clean working tree; image tags are based on the current Git commit
 - A trusted public IPv4 CIDR. Use `/32` for exactly one public address, for example
@@ -54,8 +59,8 @@ export SUBSCRIPTION_ID="replace-with-subscription-id"
 az account set --subscription "$SUBSCRIPTION_ID"
 az extension add --name containerapp --upgrade
 
-export LOCATION=westeurope
-export RESOURCE_GROUP=rg-invoice-review-demo
+export LOCATION=northeurope
+export RESOURCE_GROUP=rg-invoice-review
 export APP_NAME=invoice-review
 export ALLOWED_IPV4_CIDR="replace-with-your-public-ip/32"
 
@@ -146,14 +151,15 @@ exception is available only in these container logs.
 
 ## Deploy an application change
 
-Commit the verified change and rerun the first-deployment command sequence with the same resource
-group, app name, CIDR, provider values, and password. Foundation deployment is incremental. If ACR
+Commit the verified change and rerun the first-deployment command sequence with the same existing
+resource group, app name, CIDR, provider values, and password. Foundation deployment is incremental. If ACR
 already contains the current Git-SHA tag, the script reuses it; otherwise it performs a new remote
 build. Every run creates a fresh single active revision so current Key Vault values are loaded
 immediately.
 
-Changing `APP_NAME` creates a separate set of globally named resources. Changing `LOCATION` after
-the first deployment is unsupported; create a new resource group instead.
+Changing `APP_NAME` creates a separate set of application-hosting resources in the same project
+group. Changing `LOCATION` after the first successful foundation deployment is unsupported; the
+script will never create a replacement resource group.
 
 ## Change the allowed network
 
@@ -215,15 +221,8 @@ The script fails rather than building when the override tag does not exist.
 
 ## Cleanup
 
-Deleting the resource group permanently removes the Container App, ACR images, Log Analytics data,
-storage account, SQLite database, and uploaded documents. It is intentionally not automated.
-
-After confirming the exact target, run:
-
-```bash
-az group delete --name "$RESOURCE_GROUP"
-```
-
-Key Vault soft delete retains the vault name for seven days. Recreating the same deployment during
-that period may require recovering the vault. Never use the cleanup command against a shared or
-incorrectly resolved resource group.
+Never delete `rg-invoice-review` as an application cleanup step: it is shared with the existing
+Document Intelligence and Azure AI/OpenAI resources. Application cleanup is intentionally not
+automated because it destroys ACR images, logs, the SQLite database, and uploaded documents. Resolve
+the exact resource IDs created by the two deployment records and delete only those resources after
+reviewing the list. Key Vault soft delete retains its name for seven days.

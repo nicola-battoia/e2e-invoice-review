@@ -625,8 +625,8 @@ export SUBSCRIPTION_ID="replace-with-subscription-id"
 az account set --subscription "$SUBSCRIPTION_ID"
 az extension add --name containerapp --upgrade
 
-export LOCATION=westeurope
-export RESOURCE_GROUP=rg-invoice-review-demo
+export LOCATION=northeurope
+export RESOURCE_GROUP=rg-invoice-review
 export APP_NAME=invoice-review
 export ALLOWED_IPV4_CIDR="replace-with-your-public-ip/32"
 
@@ -662,8 +662,9 @@ git diff --check
 
 ### What you should observe
 
-- The deploy script rejects missing provider values, passwords shorter than 16 characters, invalid
-  app names, non-IPv4 CIDRs, mismatched subscriptions, and dirty working trees before provisioning.
+- The deploy script rejects a missing or differently named project resource group, missing provider
+  values, passwords shorter than 16 characters, invalid app names, non-IPv4 CIDRs, mismatched
+  subscriptions, and dirty working trees before provisioning. It never creates a resource group.
 - The foundation deployment can be rerun without replacing the file share or stored review data.
 - Secret values never appear in source control, image build arguments, Bicep parameters, or normal
   script output.
@@ -687,9 +688,10 @@ build, Container Apps, ACR storage, Azure Files, Key Vault operations, and Log A
 own Azure meters. Processing a supported fictional document has the same provider usage as local
 operation.
 
-The deployment script never deletes Azure resources. Removing the resource group destroys the app,
-images, logs, database, and uploaded documents and is documented as a separate destructive command.
-Key Vault soft delete retains its name for seven days.
+The deployment script never deletes Azure resources. The existing `rg-invoice-review` is shared with
+Document Intelligence and Azure AI/OpenAI and must not be deleted as application cleanup. Any later
+cleanup must resolve and remove only the application-hosting resources after explicit review. Key
+Vault soft delete retains its name for seven days.
 
 ### Checkpoint
 

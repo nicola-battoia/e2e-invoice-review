@@ -8,7 +8,8 @@ REPOSITORY_ROOT="$(cd "$SCRIPT_DIRECTORY/../.." && pwd)"
 FOUNDATION_DEPLOYMENT="invoice-review-foundation"
 APPLICATION_DEPLOYMENT="invoice-review-application"
 IMAGE_REPOSITORY="invoice-review"
-LOCATION="${LOCATION:-westeurope}"
+RESOURCE_GROUP="${RESOURCE_GROUP:-rg-invoice-review}"
+LOCATION="${LOCATION:-northeurope}"
 ROTATE_SESSION_SECRET="${ROTATE_SESSION_SECRET:-false}"
 IMAGE_TAG_OVERRIDE="${IMAGE_TAG_OVERRIDE:-}"
 
@@ -31,7 +32,6 @@ require_command git
 require_command openssl
 require_command python3
 
-require_variable RESOURCE_GROUP
 require_variable APP_NAME
 require_variable ALLOWED_IPV4_CIDR
 require_variable AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT
@@ -40,6 +40,10 @@ require_variable AZURE_OPENAI_ENDPOINT
 require_variable AZURE_OPENAI_DEPLOYMENT
 require_variable AZURE_OPENAI_API_KEY
 require_variable INVOICE_REVIEW_PASSWORD
+
+if [[ "$RESOURCE_GROUP" != "rg-invoice-review" ]]; then
+  fail "This project deploys only into the existing rg-invoice-review resource group."
+fi
 
 if (( ${#INVOICE_REVIEW_PASSWORD} < 16 )); then
   fail "INVOICE_REVIEW_PASSWORD must contain at least 16 characters."
@@ -78,6 +82,10 @@ if [[ -n "${SUBSCRIPTION_ID:-}" && "$SUBSCRIPTION_ID" != "$CURRENT_SUBSCRIPTION_
   fail "The active Azure subscription does not match SUBSCRIPTION_ID. Run 'az account set' first."
 fi
 
+if [[ "$(az group exists --name "$RESOURCE_GROUP")" != "true" ]]; then
+  fail "The existing resource group $RESOURCE_GROUP was not found; the script will not create it."
+fi
+
 if [[ -z "${DEPLOYER_OBJECT_ID:-}" ]]; then
   DEPLOYER_OBJECT_ID="$(az ad signed-in-user show --query id --output tsv 2>/dev/null || true)"
 fi
@@ -111,14 +119,8 @@ for provider_namespace in \
     --output none
 done
 
-printf 'Creating or updating resource group %s...\n' "$RESOURCE_GROUP"
-az group create \
-  --name "$RESOURCE_GROUP" \
-  --location "$LOCATION" \
-  --only-show-errors \
-  --output none
-
-printf 'Deploying shared Azure resources...\n'
+printf 'Using existing resource group %s.\n' "$RESOURCE_GROUP"
+printf 'Deploying application foundation resources...\n'
 az deployment group create \
   --name "$FOUNDATION_DEPLOYMENT" \
   --resource-group "$RESOURCE_GROUP" \
