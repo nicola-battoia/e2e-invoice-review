@@ -601,7 +601,8 @@ Analytics, a Container Apps consumption environment, Key Vault, a user-assigned 
 Container App. The identity pulls the image and resolves versionless Key Vault secret references.
 SQLite and uploads retain their existing `backend/data/` location, mounted from the 5-GB file share.
 Single revision mode, one Uvicorn worker, and `minReplicas=1`/`maxReplicas=1` make the deployment's
-low-concurrency teaching boundary explicit.
+low-concurrency teaching boundary explicit. The Azure Files volume uses only Container Apps-supported
+UID, GID, file-mode, directory-mode, and strict-cache mount options.
 
 ### Why
 
