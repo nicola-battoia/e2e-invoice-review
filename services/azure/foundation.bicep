@@ -134,7 +134,6 @@ resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
   location: location
   properties: {
     accessPolicies: []
-    enablePurgeProtection: false
     enableRbacAuthorization: true
     enableSoftDelete: true
     publicNetworkAccess: 'Enabled'

@@ -612,8 +612,9 @@ UID. ACR performs the build remotely, so deployment does not depend on a local D
 
 The IP rule is the primary test boundary; the shared password is defense in depth, not production
 identity. Key Vault keeps the provider keys and authentication secrets out of Bicep, image layers,
-and Container App plain-text environment values. Immutable Git-SHA tags and digest-based deployment
-make the active artifact and rollback target inspectable.
+and Container App plain-text environment values. The vault requests seven-day soft delete and omits
+the irreversible purge-protection switch. Immutable Git-SHA tags and digest-based deployment make
+the active artifact and rollback target inspectable.
 
 ### Commands
 
