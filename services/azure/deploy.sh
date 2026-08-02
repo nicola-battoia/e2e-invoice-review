@@ -258,16 +258,45 @@ az deployment group create \
   --only-show-errors \
   --output none
 
-DEPLOYED_FQDN="$(az containerapp show \
-  --name "$APP_NAME" \
-  --resource-group "$RESOURCE_GROUP" \
-  --query properties.configuration.ingress.fqdn \
-  --output tsv)"
-ACTIVE_REVISION="$(az containerapp revision list \
-  --name "$APP_NAME" \
-  --resource-group "$RESOURCE_GROUP" \
-  --query '[?properties.active].name | [0]' \
-  --output tsv)"
+application_deployment_output() {
+  az deployment group show \
+    --name "$APPLICATION_DEPLOYMENT" \
+    --resource-group "$RESOURCE_GROUP" \
+    --query "properties.outputs.$1.value" \
+    --output tsv
+}
+
+DEPLOYED_FQDN="$(application_deployment_output fqdn)"
+ACTIVE_REVISION="$(application_deployment_output latestRevisionName)"
+
+printf 'Waiting for revision %s to become healthy...\n' "$ACTIVE_REVISION"
+revision_ready=false
+for attempt in $(seq 1 60); do
+  RUNNING_STATE="$(az containerapp revision show \
+    --name "$APP_NAME" \
+    --resource-group "$RESOURCE_GROUP" \
+    --revision "$ACTIVE_REVISION" \
+    --query properties.runningState \
+    --output tsv)"
+  HEALTH_STATE="$(az containerapp revision show \
+    --name "$APP_NAME" \
+    --resource-group "$RESOURCE_GROUP" \
+    --revision "$ACTIVE_REVISION" \
+    --query properties.healthState \
+    --output tsv)"
+
+  if [[ "$RUNNING_STATE" == "RunningAtMaxScale" && "$HEALTH_STATE" == "Healthy" ]]; then
+    revision_ready=true
+    break
+  fi
+  if (( attempt % 6 == 0 )); then
+    printf 'Revision is still starting (running=%s, health=%s)...\n' \
+      "$RUNNING_STATE" "$HEALTH_STATE"
+  fi
+  sleep 5
+done
+[[ "$revision_ready" == "true" ]] || fail \
+  "Revision $ACTIVE_REVISION did not become healthy within five minutes. Inspect its console logs."
 
 printf '\nDeployment complete.\n'
 printf 'URL:      https://%s\n' "$DEPLOYED_FQDN"

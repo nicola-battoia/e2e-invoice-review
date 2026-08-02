@@ -669,6 +669,8 @@ git diff --check
   values, passwords shorter than 16 characters, invalid app names, non-IPv4 CIDRs, mismatched
   subscriptions, and dirty working trees before provisioning. It never creates a resource group.
 - The foundation deployment can be rerun without replacing the file share or stored review data.
+- A deployment reports success only after the exact new revision is running at max scale and healthy;
+  it never mistakes the previous active revision for the new deployment.
 - Secret values never appear in source control, image build arguments, Bicep parameters, or normal
   script output.
 - A non-allowlisted connection cannot reach `/health` or `/login`.

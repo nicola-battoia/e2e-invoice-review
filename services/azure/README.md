@@ -84,8 +84,9 @@ storage, sends them to Key Vault using file input, and removes the temporary dir
 image build. It never prints a secret. The session-signing secret is generated once with OpenSSL.
 
 The first deployment can take several minutes while Azure registers providers, provisions the
-Container Apps environment, propagates role assignments, and remotely builds the image. At the end
-the script prints the protected URL, active revision, immutable image digest, and log command.
+Container Apps environment, propagates role assignments, and remotely builds the image. The script
+then waits up to five minutes for the exact new revision to report `RunningAtMaxScale` and `Healthy`.
+Only then does it print the protected URL, active revision, immutable image digest, and log command.
 
 If `az ad signed-in-user show` is unavailable because the caller is a service principal, export the
 principal's object ID before running the script:
