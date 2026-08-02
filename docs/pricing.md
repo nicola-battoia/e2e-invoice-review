@@ -1,6 +1,10 @@
 # Pricing
 
-Pricing checked on 2026-07-19 for the project's Document Intelligence resource and the `gpt-5.6-terra` Global Standard deployment. Azure prices are estimates: the final amount can vary by agreement, purchase date, tax, and exchange rate. Microsoft publishes current service prices through the [Azure Retail Prices API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices).
+Pricing checked on 2026-08-02 for the project's Document Intelligence resource, the
+`gpt-5.6-terra` Global Standard deployment, and the deployment-ready Azure hosting profile. Azure
+prices are estimates: the final amount can vary by agreement, purchase date, tax, region, shared
+subscription grants, and exchange rate. Microsoft publishes current service prices through the
+[Azure Retail Prices API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices).
 
 ## Cost of this local setup
 
@@ -10,11 +14,40 @@ Pricing checked on 2026-07-19 for the project's Document Intelligence resource a
 | Azure Document Intelligence | F0 in West Europe | €0 | First 500 analyzed pages per month are free |
 | Azure OpenAI `gpt-5.6-terra` | Global Standard in Sweden Central | $0 | Two token-metered calls per upload; an optional third call only when a correction email is requested |
 | FastAPI, React, SQLite, uploaded files | Developer machine | No Azure charge | Local resources only |
-| Hosting, managed database, object storage | Not deployed | €0 | €0 |
+| Deployment resources | Not created until `services/azure/deploy.sh` runs | €0 | See the hosting profile below |
 
 The public short-context meters used here are $2.50 per million input tokens and $15.00 per million output tokens. The recognition/review call sends the source PDF, PNG, or JPEG to Azure OpenAI. It classifies the document and can supplement fields left empty by Document Intelligence. The GL suggestion sends only normalized fields and the fixed account catalog. A correction-email request sends normalized fields plus supplier-fixable issues, not the source file.
 
 F0 processes up to 500 pages per month. Each request is limited to the first two pages, 4 MB, and one analyze transaction per second. Azure bills Document Intelligence by pages analyzed, not by files or requests. See Microsoft's [billing and service-limit documentation](https://learn.microsoft.com/azure/ai-services/document-intelligence/service-limits?view=doc-intel-4.0.0#billing).
+
+## Cost of the Azure-hosted test profile
+
+Running `services/azure/deploy.sh` adds these meters. The templates deliberately choose small,
+nonredundant test tiers, but `minReplicas=1` means the app does not scale to zero. Use the Azure
+Pricing Calculator with the subscription's offer before leaving the deployment running.
+
+| Component | Configured tier | Charging behavior |
+| --- | --- | --- |
+| Azure Container Apps | Consumption, 1 vCPU and 2 GiB, one minimum replica | Per-second active or reduced idle compute plus requests, after any subscription-wide monthly free grant |
+| Azure Container Registry | Basic, one region | Daily registry charge including 10 GB, plus short ACR build CPU usage |
+| Azure Files | Standard HDD, LRS, 5-GB share quota | Stored GiB, operations, and data transfer; the quota is a limit rather than preloaded application data |
+| Key Vault | Standard, four secrets | Secret create, list, and retrieval operations; no HSM keys are created |
+| Log Analytics | 30-day retention | Ingested container log data and retention beyond included allowances |
+| Resource group and user-assigned identity | Platform resources | No direct charge |
+
+Azure Container Apps currently includes a subscription-wide monthly grant of 180,000 vCPU-seconds,
+360,000 GiB-seconds, and two million requests before consumption charges. A minimum replica can be
+billed at the reduced idle rate only while it satisfies Azure's idle thresholds; startup and request
+handling are active usage. See the [Container Apps pricing page](https://azure.microsoft.com/pricing/details/container-apps/).
+
+ACR Basic includes 10 GB of registry storage, which is ample for the first teaching images, but old
+Git-SHA tags accumulate until explicitly removed. See [ACR pricing](https://azure.microsoft.com/pricing/details/container-registry/).
+Azure Files bills the logical stored data and file operations; see [Azure Files pricing](https://azure.microsoft.com/pricing/details/storage/files/).
+Every authenticated Key Vault REST call is an operation; see [Key Vault pricing](https://azure.microsoft.com/pricing/details/key-vault/).
+
+The AI-provider calculation below is unchanged by hosting. Upload, history, correction, approval,
+rejection, login, and health are local to the container; only process and eligible correction-email
+actions call the configured AI resources.
 
 ## Cost of one extraction evaluation
 

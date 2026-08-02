@@ -58,3 +58,11 @@ git switch solution
 ```
 
 Start with [the client brief](docs/client-brief.md), then follow the [complete tutorial](https://learn.datalumina.com/docs/invoice-review).
+
+## Azure test deployment
+
+The completed application can be built as one password-protected Azure Container Apps image with a
+mandatory IPv4 ingress allowlist. See the [Azure deployment runbook](services/azure/README.md) for
+the infrastructure, prerequisites, exact Azure CLI workflow, verification, rotation, rollback, and
+cleanup instructions. The deployment reuses the existing Azure AI resources and is intentionally a
+single-replica teaching setup, not a production hosting architecture.

@@ -579,3 +579,127 @@ it has no cleanup step.
 - [ ] Correction-email success, Copy/Close, ineligible state, and provider failure are visible.
 - [ ] Every lifecycle state reopens correctly, confirmed deletion reaches the empty state, and the
   keyboard and responsive walkthrough passes.
+
+## Password-protected Azure container deployment
+
+### Outcome
+
+The completed React and FastAPI application can now be built as one Linux/AMD64 image and deployed
+to Azure Container Apps. FastAPI remains the only runtime server: a deployment entrypoint mounts the
+compiled React files after the existing health, API, and documentation routes. The frontend and API
+therefore share one HTTPS origin without changing the existing API contract.
+
+The generated Container Apps hostname is protected twice. Azure ingress accepts traffic only from
+one required IPv4 CIDR, and a password-only form then guards the UI, API, documentation, assets, and
+uploaded documents. The only password exception is `/health`, which remains behind the Azure CIDR
+restriction and lets startup, readiness, and liveness probes inspect the process. A successful login
+creates an eight-hour signed `Secure`, `HttpOnly`, `SameSite=Strict` cookie; logout, expiry, password
+rotation, or session-secret rotation invalidates it.
+
+Two Bicep deployments create the test infrastructure: ACR Basic, Standard LRS Azure Files, Log
+Analytics, a Container Apps consumption environment, Key Vault, a user-assigned identity, and one
+Container App. The identity pulls the image and resolves versionless Key Vault secret references.
+SQLite and uploads retain their existing `backend/data/` location, mounted from the 5-GB file share.
+Single revision mode, one Uvicorn worker, and `minReplicas=1`/`maxReplicas=1` make the deployment's
+low-concurrency teaching boundary explicit.
+
+### Why
+
+The deployment code stays under `services/`, so local `./dev.sh` behavior and the provider/domain
+boundaries remain unchanged. The image uses locked pnpm and uv installs, contains no local `.env`,
+sample corpus, database, upload, virtual environment, or Node build tools, and runs as an unprivileged
+UID. ACR performs the build remotely, so deployment does not depend on a local Docker daemon.
+
+The IP rule is the primary test boundary; the shared password is defense in depth, not production
+identity. Key Vault keeps the provider keys and authentication secrets out of Bicep, image layers,
+and Container App plain-text environment values. Immutable Git-SHA tags and digest-based deployment
+make the active artifact and rollback target inspectable.
+
+### Commands
+
+Read the complete operator and recovery instructions in `services/azure/README.md`. The first run is:
+
+```bash
+az login
+export SUBSCRIPTION_ID="replace-with-subscription-id"
+az account set --subscription "$SUBSCRIPTION_ID"
+az extension add --name containerapp --upgrade
+
+export LOCATION=westeurope
+export RESOURCE_GROUP=rg-invoice-review-demo
+export APP_NAME=invoice-review
+export ALLOWED_IPV4_CIDR="replace-with-your-public-ip/32"
+
+set -a
+source backend/.env
+set +a
+
+read -r -s "INVOICE_REVIEW_PASSWORD?Application password: "
+export INVOICE_REVIEW_PASSWORD
+echo
+
+./services/azure/deploy.sh
+unset INVOICE_REVIEW_PASSWORD
+```
+
+Verify the committed slice before provisioning Azure:
+
+```bash
+cd backend
+uv run --locked --no-sync ruff check app ../playground ../services
+
+cd ../frontend
+pnpm exec tsc -b --pretty false
+pnpm lint
+pnpm build
+
+cd ..
+az bicep build --file services/azure/foundation.bicep --stdout >/dev/null
+az bicep build --file services/azure/application.bicep --stdout >/dev/null
+bash -n services/azure/deploy.sh
+git diff --check
+```
+
+### What you should observe
+
+- The deploy script rejects missing provider values, passwords shorter than 16 characters, invalid
+  app names, non-IPv4 CIDRs, mismatched subscriptions, and dirty working trees before provisioning.
+- The foundation deployment can be rerun without replacing the file share or stored review data.
+- Secret values never appear in source control, image build arguments, Bicep parameters, or normal
+  script output.
+- A non-allowlisted connection cannot reach `/health` or `/login`.
+- On the allowlisted network, `/health` returns `{"status":"ok"}`, `/` redirects to `/login`, and
+  unauthenticated `/api` calls return `401`.
+- A wrong password sets no cookie. A correct password unlocks the same-origin application and API;
+  logout returns to the login page.
+- Azure reports one application container, one active revision, one configured replica, three
+  health probes, the Azure Files mount, the managed identity, Key Vault references, and one allow
+  restriction.
+- Uploading a fictional document without processing, restarting the revision, and reopening
+  history demonstrates that the SQLite row and source file survived on Azure Files.
+- A later paid fictional walkthrough covers upload, processing, corrections, GL selection,
+  approval or rejection, correction draft, history, and deletion.
+
+### Provider usage and cleanup
+
+Infrastructure deployment and `/health` do not call Azure OpenAI or Document Intelligence. ACR
+build, Container Apps, ACR storage, Azure Files, Key Vault operations, and Log Analytics have their
+own Azure meters. Processing a supported fictional document has the same provider usage as local
+operation.
+
+The deployment script never deletes Azure resources. Removing the resource group destroys the app,
+images, logs, database, and uploaded documents and is documented as a separate destructive command.
+Key Vault soft delete retains its name for seven days.
+
+### Checkpoint
+
+- [ ] Ruff, TypeScript, ESLint, frontend production build, both Bicep builds, shell syntax, and
+  `git diff --check` pass without changing either dependency lockfile.
+- [ ] The image builds remotely from the committed Git SHA and the app deploys by digest.
+- [ ] The allowlisted network reaches health and login; a second network reaches neither.
+- [ ] Login failure, login success, protected API/docs/document access, logout, and password rotation
+  behave as documented.
+- [ ] The deployed revision has one container, one worker, one configured replica, and persistent
+  `backend/data/` storage.
+- [ ] The complete fictional browser workflow passes and container logs expose no secrets.
+- [ ] A known-good ACR tag can be redeployed with `IMAGE_TAG_OVERRIDE`.

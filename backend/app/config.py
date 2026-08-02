@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIRECTORY = Path(__file__).resolve().parents[1]
@@ -58,8 +58,46 @@ class Settings(BaseSettings):
     )
 
 
+class DeploymentSettings(BaseSettings):
+    """Secrets used only by the password-protected container entrypoint."""
+
+    model_config = SettingsConfigDict(env_file=BACKEND_DIRECTORY / ".env", extra="ignore")
+
+    password: SecretStr = Field(
+        validation_alias="INVOICE_REVIEW_PASSWORD",
+    )
+    session_secret: SecretStr = Field(
+        validation_alias="INVOICE_REVIEW_SESSION_SECRET",
+    )
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: SecretStr) -> SecretStr:
+        """Reject weak shared passwords before the deployment app starts."""
+
+        if len(value.get_secret_value()) < 16:
+            raise ValueError("INVOICE_REVIEW_PASSWORD must be at least 16 characters.")
+        return value
+
+    @field_validator("session_secret")
+    @classmethod
+    def validate_session_secret(cls, value: SecretStr) -> SecretStr:
+        """Require enough entropy for signing deployment session cookies."""
+
+        if len(value.get_secret_value()) < 32:
+            raise ValueError("INVOICE_REVIEW_SESSION_SECRET must be at least 32 characters.")
+        return value
+
+
 @lru_cache
 def get_settings() -> Settings:
     """Load and cache the application settings once per process."""
 
     return Settings()
+
+
+@lru_cache
+def get_deployment_settings() -> DeploymentSettings:
+    """Load and cache the container-only authentication settings."""
+
+    return DeploymentSettings()
