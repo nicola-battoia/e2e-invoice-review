@@ -1,5 +1,6 @@
 """Pure deterministic policy for normalized invoices and receipts."""
 
+from collections.abc import Iterable
 from decimal import Decimal
 from typing import Literal
 
@@ -45,6 +46,7 @@ def validate_financial_document(
     expected_customer_name: str,
     expected_customer_vat_id: str,
     min_confidence: float,
+    duplicate_invoice: bool = False,
 ) -> list[ValidationIssue]:
     """Return all Northstar policy findings without changing the extraction."""
 
@@ -55,6 +57,7 @@ def validate_financial_document(
         expected_customer_name=expected_customer_name,
         expected_customer_vat_id=expected_customer_vat_id,
         min_confidence=min_confidence,
+        duplicate_invoice=duplicate_invoice,
     )
 
 
@@ -64,6 +67,7 @@ def _validate_invoice(
     expected_customer_name: str,
     expected_customer_vat_id: str,
     min_confidence: float,
+    duplicate_invoice: bool,
 ) -> list[ValidationIssue]:
     issues: list[ValidationIssue] = []
 
@@ -134,6 +138,14 @@ def _validate_invoice(
     if not invoice_number or not invoice_number.strip():
         issues.append(
             _issue("invoice_number_required", "invoice_number", "Invoice number is required.")
+        )
+    elif duplicate_invoice:
+        issues.append(
+            _issue(
+                "duplicate_invoice",
+                "invoice_number",
+                "This supplier and invoice number already exist in local review history.",
+            )
         )
     if invoice.invoice_date.value is None:
         issues.append(_issue("invoice_date_required", "invoice_date", "Invoice date is required."))
@@ -209,6 +221,38 @@ def _validate_invoice(
         )
     )
     return issues
+
+
+def is_duplicate_invoice(
+    extraction: FinancialDocumentExtractionResult,
+    existing_extractions: Iterable[FinancialDocumentExtractionResult],
+) -> bool:
+    """Compare normalized supplier and invoice keys without persistence concerns."""
+
+    candidate_key = _invoice_identity_key(extraction)
+    if candidate_key is None:
+        return False
+    return any(
+        _invoice_identity_key(existing) == candidate_key
+        for existing in existing_extractions
+    )
+
+
+def _invoice_identity_key(
+    extraction: FinancialDocumentExtractionResult,
+) -> tuple[str, str] | None:
+    if not isinstance(extraction, InvoiceExtraction):
+        return None
+    vendor_name = extraction.vendor_name.value
+    invoice_number = extraction.invoice_number.value
+    if (
+        not vendor_name
+        or not vendor_name.strip()
+        or not invoice_number
+        or not invoice_number.strip()
+    ):
+        return None
+    return normalize_name(vendor_name), invoice_number.casefold().strip()
 
 
 def _validate_receipt(

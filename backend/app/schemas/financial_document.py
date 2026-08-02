@@ -21,6 +21,7 @@ class ExtractionSource(StrEnum):
     """The source of a normalized extraction field."""
 
     DOCUMENT_INTELLIGENCE = "document_intelligence"
+    REVIEWER = "reviewer"
 
 
 class ExtractionField[Value](BaseModel):

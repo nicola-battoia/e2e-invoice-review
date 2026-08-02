@@ -17,6 +17,20 @@ class AppConfig:
     expected_customer_name: str = "Northstar Facilities B.V."
     expected_customer_vat_id: str = "NL00449544B01"
     min_field_confidence: float = 0.80
+    max_upload_bytes: int = 4 * 1024 * 1024
+    data_directory: Path = BACKEND_DIRECTORY / "data"
+
+    @property
+    def database_path(self) -> Path:
+        """Return the local SQLite database path."""
+
+        return self.data_directory / "invoice-review.sqlite3"
+
+    @property
+    def upload_directory(self) -> Path:
+        """Return the private local upload directory."""
+
+        return self.data_directory / "uploads"
 
 
 APP_CONFIG = AppConfig()

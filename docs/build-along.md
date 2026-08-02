@@ -22,8 +22,7 @@ pnpm install --frozen-lockfile
 cd ..
 cp backend/.env.example backend/.env
 cp frontend/.env.example frontend/.env
-./scripts/dev.sh --check
-./scripts/dev.sh
+./dev.sh
 ```
 
 ## Important locations
@@ -45,7 +44,7 @@ cp frontend/.env.example frontend/.env
 - [ ] Locked backend and frontend installs succeed.
 - [ ] Backend lint passes.
 - [ ] Frontend type-check, lint, and production build pass.
-- [ ] `./scripts/dev.sh --check` reports that Invoice Review is ready to start.
+- [ ] `./dev.sh` starts the backend and frontend together.
 - [ ] The health endpoint and starter screen load locally.
 
 Continue with the [online tutorial](https://learn.datalumina.com/docs/invoice-review).
@@ -251,3 +250,332 @@ settings still apply.
 - [ ] EU VAT, invoice arithmetic, receipt arithmetic, PO, and confidence findings are structured.
 - [ ] The five selected fictional samples match their expected policy codes.
 - [ ] Every GL suggestion resolves to one fixed catalog account with confidence and reasoning.
+
+## FastAPI review API
+
+For the complete route contract, request examples, lifecycle, and pipeline diagrams, see
+[`api-layer.md`](api-layer.md).
+
+### Outcome
+
+The backend now exposes the existing financial-document pipeline through a lightweight FastAPI
+interface designed for the later React review flow. Upload and processing are separate actions: an
+upload is validated, saved under a generated filename, and recorded in SQLite before the user
+chooses to trigger any paid provider call. Processing then runs classification, Document
+Intelligence extraction, deterministic validation, and GL suggestion synchronously and persists
+the provider-independent result.
+
+One review resource supports document preview, history, typed field corrections, reviewer-owned GL
+selection, approval, rejection with a reason, and explicit deletion. Corrected fields keep the
+source-document content evidence but are marked with `source: "reviewer"`; deterministic validation
+runs again after every correction. Approval is blocked while any policy error remains or until the
+reviewer selects an account from `GET /api/gl-accounts`. The model's suggestion is never selected
+automatically.
+
+The API does not send email. Email ingestion and sending remain outside this local application's
+boundary. The correction-email slice exposes only an on-demand draft that Maya can copy.
+
+### Why
+
+HTTP parsing and status-code translation live in `app/invoices/routes.py`, workflow transitions and
+file validation live in `app/invoices/service.py`, and SQLAlchemy/SQLite access lives in
+`app/invoices/repository.py`. Azure construction remains lazy, so `/health`, uploads, history, and
+OpenAPI work without provider credentials. Normal FastAPI `def` handlers keep the synchronous
+SQLite and Azure clients off the async event loop, while fixed localhost CORS origins prepare the
+API for the Vite frontend without adding authentication or deployment concerns.
+
+The review lifecycle is explicit:
+
+```text
+uploaded -> processing -> ready -> approved
+                |           |
+                v           v
+              failed      rejected
+```
+
+A failed review can be processed again, and processing an already completed review returns its
+stored result instead of repeating paid Azure calls.
+
+### API workflow
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | Check local API readiness without loading Azure settings. |
+| `POST` | `/api/reviews` | Upload one multipart PDF, PNG, or JPEG up to 4 MB. |
+| `GET` | `/api/reviews` | List compact review history, newest first. |
+| `GET` | `/api/reviews/{id}` | Fetch the complete current review. |
+| `GET` | `/api/reviews/{id}/document` | Stream the original upload for inline preview. |
+| `POST` | `/api/reviews/{id}/process` | Run and persist the four-step provider pipeline. |
+| `PATCH` | `/api/reviews/{id}` | Correct normalized fields and/or select a GL account. |
+| `POST` | `/api/reviews/{id}/approve` | Approve a ready, error-free review with a selected GL account. |
+| `POST` | `/api/reviews/{id}/reject` | Reject a ready review with a reason. |
+| `POST` | `/api/reviews/{id}/correction-email` | Generate an eligible read-only draft without storing or sending it. |
+| `DELETE` | `/api/reviews/{id}` | Delete the review row and locally stored document. |
+| `GET` | `/api/gl-accounts` | Return the fixed selectable Northstar GL catalog. |
+
+### Commands
+
+```bash
+cd backend
+uv run --locked --no-sync ruff check app ../playground
+uv run --locked --no-sync uvicorn app.main:app --reload
+
+curl http://localhost:8000/health
+curl -F "file=@../samples/generated/01-en-happy-classic.pdf" \
+  http://localhost:8000/api/reviews
+curl -X POST http://localhost:8000/api/reviews/REVIEW_ID/process
+curl -X PATCH http://localhost:8000/api/reviews/REVIEW_ID \
+  -H "Content-Type: application/json" \
+  -d '{"fields":{"purchase_order":"PO-REVIEWED"},"selected_gl_account_code":"6100"}'
+curl -X POST http://localhost:8000/api/reviews/REVIEW_ID/approve
+curl -X DELETE http://localhost:8000/api/reviews/REVIEW_ID
+```
+
+Replace `REVIEW_ID` with the `id` returned by the upload. Use `POST
+/api/reviews/REVIEW_ID/reject` with `{"reason":"Supplier correction required."}` instead of
+approval when reviewing the rejection branch. Interactive request and response documentation is
+available at `http://localhost:8000/docs`.
+
+### What you should observe
+
+- Upload returns `201` with status `uploaded`; it does not contact Azure.
+- Process returns status `ready`, normalized evidence, all deterministic issues, a GL suggestion,
+  and `approval_blockers` for the frontend to display.
+- An unsupported document ends in `failed` and returns `422`; provider or configuration failures
+  also remain visible as a retryable `failed` review.
+- PATCH returns revalidated fields, and each corrected field reports `source: "reviewer"`.
+- Approval returns `409` until validation errors are fixed and a valid catalog account is selected.
+- The source file and SQLite database stay under ignored `backend/data/`; DELETE removes the source
+  file and its review history row.
+
+### Provider usage and cleanup
+
+`POST /api/reviews/{id}/process` contacts Azure for the core review. For one supported document it
+makes two token-metered Azure OpenAI Responses requests (classification and GL suggestion) and one
+Azure Document Intelligence analysis request. The optional correction-email endpoint makes one
+additional text-only Azure OpenAI call. All other API operations are local. Use only the fictional
+corpus, and delete each review with `DELETE /api/reviews/{id}` after the walkthrough when you do not
+want to retain its local history.
+
+### Checkpoint
+
+- [ ] Ruff passes for `backend/app` and `playground`.
+- [ ] `/health` and `/docs` load without Azure credentials.
+- [ ] PDF, PNG, and JPEG signature checks reject spoofed, empty, unsupported, and over-4-MB files.
+- [ ] Upload and process remain separate, and a completed process is not billed twice on retry.
+- [ ] Corrections re-run deterministic policy and expose reviewer provenance.
+- [ ] Approval requires no validation errors plus an explicit valid GL selection.
+- [ ] Rejection stores a non-empty reason, and finalized reviews cannot be edited.
+- [ ] Deletion removes both the SQLite history row and local source document.
+
+## Welcome upload and analysis screen
+
+### Outcome
+
+The React application now opens on one responsive Northstar welcome screen. A finance reviewer can
+select or drop one PDF, PNG, or JPEG, inspect a browser-local preview, and explicitly start analysis.
+The interface uploads the document first, then calls the existing synchronous review pipeline, and
+finishes with a compact summary of its document type, validation counts, approval blockers, and GL
+suggestion.
+
+The frontend keeps the six meaningful states visible: idle, selected, uploading, processing, ready,
+and error. If processing fails after upload, the retained review ID lets the user retry only the
+pipeline call instead of storing a duplicate document. Detailed field editing, decisions, history,
+and deletion remain later interface slices.
+
+### Why
+
+File selection and preview use native browser APIs, so no document leaves the browser before the
+reviewer selects **Analyze document**. HTTP stays behind the typed `src/lib/api.ts` boundary, which
+decodes untrusted JSON and maps the backend's snake-case response into the smaller application model
+needed by this screen. `src/lib/env.ts` is the only module that reads `VITE_API_BASE_URL`. React owns
+the local workflow with a reducer; no router, global state library, HTTP wrapper, or component
+framework is needed.
+
+### Commands
+
+```bash
+cd frontend
+pnpm install --frozen-lockfile
+pnpm exec tsc -b --pretty false
+pnpm lint
+pnpm build
+pnpm dev
+
+cd ../backend
+uv run --locked --no-sync ruff check app ../playground
+uv run --locked --no-sync uvicorn app.main:app --reload
+```
+
+Open `http://localhost:5173`, choose a fictional document such as
+`samples/generated/01-en-happy-classic.pdf`, inspect its preview, and select **Analyze document**.
+The frontend uses `VITE_API_BASE_URL` from `frontend/.env`, which defaults to
+`http://localhost:8000` in the committed example.
+
+### What you should observe
+
+- Selecting a valid PDF or image shows its local preview, format, and size without a network call.
+- Empty, unsupported, multiple, and over-4-MB selections show an accessible local error.
+- **Analyze document** sends `POST /api/reviews` and waits for its `201 uploaded` response before
+  sending `POST /api/reviews/{id}/process`.
+- Upload and processing have separate, honest progress messages without simulated percentages.
+- A successful process shows the classified type, error and warning counts, approval-blocker count,
+  and catalog-validated GL suggestion.
+- Upload errors retain the selected file. Processing errors retain the uploaded review ID, and a
+  retry uses the process endpoint without creating another upload.
+- A processing `422` asks for a different invoice or receipt; a `409` asks the reviewer to wait and
+  retry the existing review.
+
+### Provider usage and cleanup
+
+File selection and local preview make no request. `POST /api/reviews` writes the fictional document
+and review row locally but makes no Azure call. For one supported document,
+`POST /api/reviews/{id}/process` makes two token-metered Azure OpenAI Responses requests
+(classification and GL suggestion) plus one Azure Document Intelligence analysis request. Do not
+use private or real financial documents for this walkthrough.
+
+The welcome slice intentionally has no deletion control. To remove the locally stored source and
+SQLite review row after the walkthrough, replace `REVIEW_ID` with the upload response's `id`:
+
+```bash
+curl -X DELETE http://localhost:8000/api/reviews/REVIEW_ID
+```
+
+### Checkpoint
+
+- [ ] The locked frontend install, TypeScript build, ESLint, and production build pass.
+- [ ] Missing or invalid `VITE_API_BASE_URL` fails clearly during application startup.
+- [ ] PDF and PNG previews work without uploading either file.
+- [ ] File selection works with mouse, keyboard, and drag-and-drop at desktop and narrow widths.
+- [ ] Upload and process requests occur in order, and active controls prevent duplicate submission.
+- [ ] The happy-path fictional invoice reaches the compact ready summary.
+- [ ] Backend, validation, unsupported-document, conflict, and provider errors remain visible and
+  recoverable as appropriate.
+- [ ] A process retry reuses the existing review ID.
+
+## Complete frontend review workflow and correction email
+
+### Outcome
+
+The React application now covers the complete internal state machine without a router: welcome,
+local preview and upload, estimated processing, editable review, accepted or rejected decision,
+and local history. A persistent header exposes **New review** and **History** from every screen and
+releases transient object URLs whenever the reviewer leaves an upload.
+
+Processing displays four explicit estimated stages at 0, 2.5, 6, and 7.5 seconds while the single
+synchronous process request is open. Timers stop on completion, failure, and unmount. A successful
+response opens the review immediately; a provider failure retains the stored review ID so retrying
+calls only the process endpoint.
+
+Invoice and receipt forms expose every normalized field with source text, provenance, and
+confidence. Structured issues render generically with errors first and link to matching inputs.
+Reviewers can add or remove complete line-item rows, explicitly choose or override the suggested GL
+account, and keep all edits local until **Accept**. Accept PATCHes only changed fields and the GL
+selection, uses the revalidated response, and approves only when `approval_blockers` is empty.
+Warnings remain visible without blocking approval.
+
+Rejection requires a 1–500 character reason and explains that unsaved edits are excluded. Finalized
+reviews reopen read-only. History lists uploaded, processing, failed, ready, approved, and rejected
+states; each can be reopened for the appropriate process, retry, edit, or read-only action. Explicit
+deletion waits for the backend's `204` before removing the row from the screen.
+
+The backend now also exposes `POST /api/reviews/{id}/correction-email`. A backend-owned allowlist
+computes `supplier_action_required` from supplier-fixable issue codes. Only a ready, eligible review
+may request a draft. The shared strict Azure OpenAI provider receives normalized values and eligible
+issues only—never the source document—and returns `{recipient_name, subject, body}`. The application
+does not persist or send the draft. The frontend exposes read-only recipient, subject, and body plus
+**Copy email** and **Close**, including clipboard-failure guidance.
+
+Persisted invoice identities also feed the pure backend validator. A normalized supplier plus
+invoice-number match returns `duplicate_invoice`; the generic frontend issue renderer displays it,
+while duplicate policy remains entirely outside TypeScript.
+
+### Why
+
+The browser owns transient form and navigation state, while the backend remains authoritative for
+validation, lifecycle transitions, catalog policy, and supplier-action eligibility. This keeps
+unsaved edits explicit, prevents a model suggestion from becoming accounting policy, and lets every
+server response replace the current provider-independent review safely. Correction-email inputs are
+projected through a dedicated service so provider code cannot accidentally receive the source file,
+raw extraction response, or internal-only findings such as low confidence and duplicate detection.
+
+### Commands
+
+```bash
+cd backend
+uv sync --locked
+uv run --locked --no-sync ruff check app ../playground
+uv run --locked --no-sync uvicorn app.main:app --reload
+
+cd ../frontend
+pnpm install --frozen-lockfile
+pnpm exec tsc -b --pretty false
+pnpm lint
+pnpm build
+pnpm dev
+
+cd ..
+git diff --check
+```
+
+Open `http://localhost:5173` and use only files under `samples/generated/`. To inspect the optional
+draft contract directly after processing an eligible review, replace `REVIEW_ID` below:
+
+```bash
+curl -X POST http://localhost:8000/api/reviews/REVIEW_ID/correction-email
+curl -X DELETE http://localhost:8000/api/reviews/REVIEW_ID
+```
+
+### What you should observe
+
+- Welcome, upload, estimated processing, review, decisions, and history remain in one React page.
+- The processing stage advances at the documented estimates but never delays a completed response.
+- Invoice fields include both parties, VAT IDs, references, dates, currency, totals, and line items.
+- Receipt fields include merchant details, transaction date/time, country, totals, VAT, tip, line
+  items, and reviewer-owned GL expense categorization.
+- Errors appear before warnings in the complete issue list, unknown future issue codes still render,
+  and field-specific findings link to their inputs.
+- Local changes show as unsaved, replacement line items are sent only when changed, and Accept
+  remains unavailable until document-specific required values and a GL choice are present.
+- A failed revalidation saves corrections but remains editable; a clean revalidation approves and
+  shows an accepted read-only confirmation.
+- Reject stores the reason, returns to a fresh welcome screen with confirmation, and reopens
+  read-only from history.
+- Eligible reviews generate a copyable correction-email draft. Ineligible requests return `409`,
+  provider failures return `502`, and no email is stored or sent.
+- Uploaded and failed history items expose process or retry; ready items resume editing; finalized
+  items are read-only; confirmed deletion removes the item only after `204`.
+- Keyboard focus is visible, dialogs close with Escape when idle, and the layout remains usable at
+  narrow and wide viewport widths.
+
+### Provider usage and cleanup
+
+One supported process makes two token-metered Azure OpenAI calls—document classification and
+text-only GL suggestion—plus one Azure Document Intelligence analysis. Generating a correction
+email makes one optional additional text-only Azure OpenAI call. Upload, history, reads, corrections,
+approval, rejection, and deletion are local. Use fictional samples only; provider pricing and
+retention settings apply.
+
+Delete each walkthrough review through its History control or with:
+
+```bash
+curl -X DELETE http://localhost:8000/api/reviews/REVIEW_ID
+```
+
+This removes both the SQLite row and local source file. The generated email is never persisted, so
+it has no cleanup step.
+
+### Checkpoint
+
+- [ ] Locked backend and frontend installs succeed without changing either lockfile.
+- [ ] Backend Ruff, frontend TypeScript, ESLint, production build, and `git diff --check` pass.
+- [ ] Estimated progress and provider-failure retry reuse the same review ID.
+- [ ] Happy invoice acceptance and explicit GL override survive history reopening.
+- [ ] Missing or invalid supplier VAT, customer VAT mismatch, total mismatch, missing PO, and a
+  generic duplicate issue render in the appropriate summary and field contexts.
+- [ ] Receipt-specific fields and VAT-total policy are editable and revalidated.
+- [ ] Revalidation failure stays editable; successful approval becomes read-only.
+- [ ] Rejection, welcome confirmation, and rejected history reopening preserve the reason.
+- [ ] Correction-email success, Copy/Close, ineligible state, and provider failure are visible.
+- [ ] Every lifecycle state reopens correctly, confirmed deletion reaches the empty state, and the
+  keyboard and responsive walkthrough passes.
