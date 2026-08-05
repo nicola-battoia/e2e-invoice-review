@@ -1,15 +1,21 @@
+import type { CurrentUser } from '../lib/types'
+
 interface AppHeaderProps {
   currentView: 'welcome' | 'processing' | 'review' | 'history'
   disabled: boolean
+  user: CurrentUser
   onNewReview: () => void
   onHistory: () => void
+  onSignOut: () => void
 }
 
 export function AppHeader({
   currentView,
   disabled,
+  user,
   onNewReview,
   onHistory,
+  onSignOut,
 }: AppHeaderProps) {
   return (
     <header className="sticky top-0 z-30 border-b border-white/70 bg-canvas/90 backdrop-blur-xl">
@@ -44,6 +50,20 @@ export function AppHeader({
           >
             History
           </HeaderAction>
+          <span className="hidden max-w-56 text-right md:block">
+            <span className="block truncate text-sm font-semibold text-stone-900">
+              {user.displayName}
+            </span>
+            <span className="block truncate text-xs text-stone-500">{user.email}</span>
+          </span>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onSignOut}
+            className="rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm font-semibold text-stone-700 transition hover:border-stone-300 hover:text-stone-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Sign out
+          </button>
         </nav>
       </div>
     </header>

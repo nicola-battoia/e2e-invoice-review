@@ -10,13 +10,16 @@ expected errors.
 - Default backend URL: `http://localhost:8000`
 - Interactive API documentation: `http://localhost:8000/docs`
 - OpenAPI JSON: `http://localhost:8000/openapi.json`
-- Frontend origins allowed by CORS: `http://localhost:5173` and `http://127.0.0.1:5173`
+- Frontend origin allowed by CORS and CSRF: exact `FRONTEND_BASE_URL`, locally
+  `http://localhost:5173`
 - Local review database: `backend/data/invoice-review.sqlite3`
 - Local source documents: `backend/data/uploads/`
 - Maximum upload size: 4 MB
 - Supported uploads: PDF, PNG, JPEG, one document per upload
 
-The process endpoint contacts Azure for the core review. The optional correction-email endpoint
+Microsoft login, `/health`, and the compiled login shell are public. Every review, document, and GL
+route requires an allowlisted application session; mutations additionally require the session CSRF
+header and exact frontend `Origin`. The process endpoint contacts Azure for the core review. The optional correction-email endpoint
 makes one additional text-only Azure OpenAI call. Uploading, reading, correcting, approving,
 rejecting, listing, previewing, and deleting reviews are local operations.
 
@@ -43,6 +46,7 @@ The important modules are:
 | Module | Responsibility |
 | --- | --- |
 | `backend/app/main.py` | Constructs FastAPI, initializes local storage, wires dependencies, and configures CORS. |
+| `backend/app/auth/` | Owns Microsoft login orchestration, allowlist admission, users, application sessions, CSRF, and encrypted connection state. |
 | `backend/app/invoices/routes.py` | Parses HTTP input, declares response models, streams documents, and maps service failures to HTTP statuses. |
 | `backend/app/invoices/service.py` | Owns upload validation, pipeline orchestration, corrections, lifecycle transitions, and approval policy. |
 | `backend/app/invoices/repository.py` | Owns SQLAlchemy models, SQLite sessions, serialization, and database operations. |
@@ -51,9 +55,10 @@ The important modules are:
 | `backend/app/correction_email/` | Owns supplier-fixable issue policy, safe normalized inputs, strict draft output, and lazy provider construction. |
 | `backend/app/providers/` | Contains Azure SDK-specific code so SDK objects do not cross into the API or domain. |
 
-Azure provider construction is lazy. Starting the server, loading `/health`, opening `/docs`, and
-uploading a document do not require provider credentials. Credentials are read only when the
-process endpoint builds the pipeline.
+Azure provider construction is lazy. Starting the server, loading `/health`, opening local `/docs`,
+and uploading a document do not require Azure provider credentials. Microsoft authentication
+settings are required at startup because login is the application boundary. Azure credentials are
+read only when the process endpoint builds the pipeline.
 
 ## Review lifecycle
 
@@ -94,6 +99,10 @@ returns the stored review instead of repeating paid Azure calls. A `failed` revi
 | Method | Endpoint | Provider usage | Purpose |
 | --- | --- | --- | --- |
 | `GET` | `/health` | None | Check local API readiness. |
+| `GET` | `/api/auth/microsoft/start` | Microsoft identity | Start a ten-minute confidential authorization-code flow. |
+| `GET` | `/api/auth/microsoft/callback` | Microsoft identity and Graph `/me` | Complete login and admit only an exact allowlisted email. |
+| `GET` | `/api/session` | None | Return ordinary current-user, CSRF, and expiry state. |
+| `POST` | `/api/logout` | None | Revoke the application session and clear its cookies. |
 | `POST` | `/api/reviews` | None | Validate and store one uploaded document. |
 | `GET` | `/api/reviews` | None | List compact review history, newest first. |
 | `GET` | `/api/reviews/{id}` | None | Fetch the complete current review. |
@@ -105,6 +114,10 @@ returns the stored review instead of repeating paid Azure calls. A `failed` revi
 | `POST` | `/api/reviews/{id}/correction-email` | Azure OpenAI | Generate one eligible read-only draft without persisting or sending it. |
 | `DELETE` | `/api/reviews/{id}` | None | Delete the database row and stored source file. |
 | `GET` | `/api/gl-accounts` | None | Return the fixed Northstar GL catalog. |
+
+Review IDs owned by another user return `404`. Source documents live beneath that owner's upload
+directory, duplicate detection considers only that owner's history, and email remains admission and
+display data rather than the stable user key.
 
 ## Recommended frontend flow
 
@@ -548,7 +561,9 @@ Service errors use a consistent response body:
 | Status | When it is returned |
 | --- | --- |
 | `400 Bad Request` | Missing filename, empty upload, or another malformed upload. |
-| `404 Not Found` | The review ID does not exist. |
+| `401 Unauthorized` | The application session is missing, expired, or revoked. |
+| `403 Forbidden` | The signed-in address was removed from the allowlist, or mutation CSRF/Origin validation failed. |
+| `404 Not Found` | The review ID does not exist or belongs to a different user. |
 | `409 Conflict` | The action is incompatible with the lifecycle state, approval is blocked, correction-email drafting is ineligible, processing is already running, or deletion is attempted during processing. |
 | `413 Content Too Large` | The upload exceeds 4 MB. |
 | `415 Unsupported Media Type` | The extension is unsupported or the byte signature does not match it. |
@@ -565,7 +580,9 @@ than the single-string service-error shape.
   by the client.
 - Database rows store provider-independent Pydantic JSON, not Azure SDK objects.
 - Uploaded documents and SQLite data live under ignored `backend/data/` and must never be committed.
-- The API has no authentication because this is a local teaching application.
+- Microsoft access/refresh tokens and OAuth flow state are encrypted in SQLite; browser session and
+  CSRF credentials are stored only as hashes.
+- The exact configured allowlist is reapplied whenever an application session is loaded.
 - There are no queues, workers, caches, batch endpoints, accounting integrations, or live VIES
   requests.
 - The API does not ingest or send email. The correction-email endpoint returns an ephemeral draft
@@ -578,36 +595,53 @@ cd backend
 uv run --locked --no-sync uvicorn app.main:app --reload
 ```
 
-Then open `http://localhost:8000/docs` to execute the endpoints through Swagger UI, or follow this
-minimal command-line sequence:
+First complete Microsoft login through `http://localhost:5173`. The React application is the
+recommended walkthrough because it keeps the `HttpOnly` cookies and in-memory CSRF value together.
+For manual API diagnostics, copy one authenticated browser request as cURL from developer tools;
+every mutation must retain its cookies, exact `Origin`, and `X-CSRF-Token`. Never paste those values
+into source control or logs. The resulting sequence remains:
 
 ```bash
+# Replace these placeholders only in a temporary local shell.
+AUTHENTICATED_BROWSER_HEADERS=(
+  --cookie 'invoice_review_session=<session>; invoice_review_csrf=<csrf>'
+  --header 'Origin: http://localhost:5173'
+  --header 'X-CSRF-Token: <csrf>'
+)
+
 # 1. Upload and copy the returned id.
-curl -F "file=@../samples/generated/01-en-happy-classic.pdf" \
+curl "${AUTHENTICATED_BROWSER_HEADERS[@]}" \
+  -F "file=@../samples/generated/01-en-happy-classic.pdf" \
   http://localhost:8000/api/reviews
 
 # 2. Run the provider-backed pipeline.
-curl -X POST http://localhost:8000/api/reviews/REVIEW_ID/process
+curl "${AUTHENTICATED_BROWSER_HEADERS[@]}" \
+  -X POST http://localhost:8000/api/reviews/REVIEW_ID/process
 
 # 3. Inspect available GL accounts.
-curl http://localhost:8000/api/gl-accounts
+curl "${AUTHENTICATED_BROWSER_HEADERS[@]}" http://localhost:8000/api/gl-accounts
 
 # 4. Correct fields and make an explicit GL selection.
-curl -X PATCH http://localhost:8000/api/reviews/REVIEW_ID \
+curl "${AUTHENTICATED_BROWSER_HEADERS[@]}" \
+  -X PATCH http://localhost:8000/api/reviews/REVIEW_ID \
   -H "Content-Type: application/json" \
   -d '{"fields":{"purchase_order":"PO-REVIEWED"},"selected_gl_account_code":"6100"}'
 
 # 5a. Approve the eligible review.
-curl -X POST http://localhost:8000/api/reviews/REVIEW_ID/approve
+curl "${AUTHENTICATED_BROWSER_HEADERS[@]}" \
+  -X POST http://localhost:8000/api/reviews/REVIEW_ID/approve
 
 # 5b. Or reject a different ready review.
-curl -X POST http://localhost:8000/api/reviews/REVIEW_ID/reject \
+curl "${AUTHENTICATED_BROWSER_HEADERS[@]}" \
+  -X POST http://localhost:8000/api/reviews/REVIEW_ID/reject \
   -H "Content-Type: application/json" \
   -d '{"reason":"Supplier correction required."}'
 
 # 5c. Or generate an eligible correction-email draft without sending it.
-curl -X POST http://localhost:8000/api/reviews/REVIEW_ID/correction-email
+curl "${AUTHENTICATED_BROWSER_HEADERS[@]}" \
+  -X POST http://localhost:8000/api/reviews/REVIEW_ID/correction-email
 
 # 6. Delete local history and the source file when finished.
-curl -X DELETE http://localhost:8000/api/reviews/REVIEW_ID
+curl "${AUTHENTICATED_BROWSER_HEADERS[@]}" \
+  -X DELETE http://localhost:8000/api/reviews/REVIEW_ID
 ```

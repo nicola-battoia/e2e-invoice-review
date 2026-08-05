@@ -582,6 +582,9 @@ it has no cleanup step.
 
 ## Password-protected Azure container deployment
 
+> This checkpoint records the earlier shared-password deployment. The Microsoft-login slice below
+> supersedes its password routes, cookies, secrets, and current operator commands.
+
 ### Outcome
 
 The completed React and FastAPI application can now be built as one Linux/AMD64 image and deployed
@@ -729,3 +732,142 @@ runtime error lines or Key Vault secret values.
   `backend/data/` storage.
 - [x] The complete fictional browser workflow passes and container logs expose no secrets.
 - [x] A known-good ACR tag can be redeployed with `IMAGE_TAG_OVERRIDE`.
+
+## Allowlisted Microsoft login and per-user reviews
+
+### Outcome
+
+The shared deployment password is removed. The public React shell first checks `GET /api/session`
+and otherwise shows only **Sign in with Microsoft**. FastAPI owns a confidential authorization-code
+flow for personal Microsoft accounts, calls Graph `/me`, admits only exact configured email
+addresses, encrypts each MSAL token cache, and issues an eight-hour opaque application session.
+
+Every review row has a stable owner user ID. History, processing, corrections, decisions,
+correction drafting, deletion, duplicate checks, and source-file preview are all owner-scoped.
+State-changing requests also require the session CSRF value and the exact configured frontend
+origin. Outlook sending remains unavailable even though `Mail.Send` consent is retained for its
+later explicit-action slice.
+
+### Why
+
+The browser never receives Microsoft access/refresh tokens or the client secret. Email controls
+admission but `(issuer, subject)` controls identity, so an address is not used as a database primary
+key. The allowlist stays in deployment configuration so removing an address blocks existing API
+sessions after configuration reload. Existing unowned review rows are never assigned by guesswork;
+startup stops until the operator backs up and explicitly clears the fictional legacy data.
+
+### Commands
+
+If the existing local database contains fictional reviews, stop the backend and move the unowned
+database and uploads into an ignored, recoverable checkpoint before starting this schema. This is
+the explicit reset; do not assign those rows to a guessed Microsoft account:
+
+```bash
+LEGACY_BACKUP_DIRECTORY="backend/data/legacy-before-microsoft-login-$(date -u +%Y%m%d%H%M%S)"
+mkdir -p "$LEGACY_BACKUP_DIRECTORY"
+mv backend/data/invoice-review.sqlite3 "$LEGACY_BACKUP_DIRECTORY/"
+if [[ -d backend/data/uploads ]]; then
+  mv backend/data/uploads "$LEGACY_BACKUP_DIRECTORY/"
+fi
+printf 'Legacy demo data moved to %s\n' "$LEGACY_BACKUP_DIRECTORY"
+```
+
+Starting the backend now creates a fresh owned schema. To recover the old demo, stop the backend,
+move the new database/uploads to another checkpoint, and move the saved files back into
+`backend/data/`.
+
+Generate a local Fernet key without saving it in source control, copy both example environment
+files, and fill in the confidential app values plus exact allowed accounts:
+
+```bash
+cd backend
+uv run --locked --no-sync python -c \
+  'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+uv sync --locked
+uv run --locked --no-sync ruff check app ../playground ../services
+
+cd ../frontend
+pnpm install --frozen-lockfile
+pnpm exec tsc -b --pretty false
+pnpm lint
+pnpm build
+```
+
+Create/update the separate personal-account confidential registration after setting the already
+deployed HTTPS origin:
+
+```bash
+export PRODUCTION_BASE_URL="https://replace-with-container-app-origin"
+./services/azure/provision-microsoft-auth.sh
+```
+
+Run the one-year credential command printed by that script, then copy the Client ID and secret into
+`backend/.env` together with the generated Fernet key, exact allowed personal accounts, and the
+local redirect/front-end values from `backend/.env.example`. Keep `frontend/.env` limited to
+`VITE_API_BASE_URL=http://localhost:8000`.
+
+For deployment, export `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, and the comma-separated
+`MICROSOFT_ALLOWED_EMAILS` in addition to the existing Azure provider variables, then run
+`./services/azure/deploy.sh`. The script stores the client secret in Key Vault and creates a stable
+Fernet key there on first deployment.
+
+### What you should observe
+
+- `/health` is public; the root renders the login shell and production API documentation is off.
+- An unauthenticated review or GL request returns `401` JSON rather than frontend HTML.
+- An allowed personal account enters the application and sees its display name/email in the header.
+- An unlisted account finishes Microsoft authentication but receives no user, connection, or app
+  session and returns to a clear access-denied login screen.
+- Two allowed accounts have disjoint history and document access; cross-user review IDs return
+  `404`.
+- Missing/replayed callback state fails, and mutations with a missing token or wrong `Origin` return
+  `403`.
+- Logout revokes the database session. A backend restart preserves unexpired sessions and encrypted
+  connection caches.
+- The database contains only token hashes for browser credentials and encrypted MSAL/auth-flow
+  values; application logs contain none of those values.
+
+### Live local result — 2026-08-04
+
+Local Microsoft login is working end to end after the recoverable legacy-database reset,
+`provision-microsoft-auth.sh`, and confidential-app values in `backend/.env`.
+
+The six pre-ownership fictional reviews and their uploads were moved into an ignored checkpoint
+under `backend/data/` before the first owned-schema startup. `./dev.sh` now serves the login gate at
+`http://localhost:5173`, keeps `/health` public on port 8000, and completes the backend-owned
+authorization-code callback on port 8000.
+
+Verified locally:
+
+- an unauthenticated `/api/reviews` call returns `401` JSON;
+- an allowlisted personal account signs in, sees its display name/email in the header, and completes
+  the fictional upload/process/review/history workflow with owner-scoped data;
+- a second allowlisted account has disjoint history and cannot open the first account's review IDs;
+- an unlisted personal account finishes Microsoft authentication but receives no application session
+  and returns to the access-denied login screen;
+- logout revokes the session; callback replay and CSRF/Origin rejection behave as documented;
+- Microsoft consent lists `User.Read` and `Mail.Send` only, and the UI exposes no Outlook send
+  action.
+
+Production deployment with the new Microsoft-login revision, live allowlist removal after redeploy,
+and hosted two-account verification remain pending.
+
+### Checkpoint
+
+- [x] `msal==1.37.0`, `httpx==0.28.1`, and `cryptography==49.0.0` are exact direct pins and the
+  locked install succeeds.
+- [x] Ruff, TypeScript, ESLint, the production frontend build, Bicep builds, shell syntax, and
+  `git diff --check` pass.
+- [x] The recoverable legacy-database reset creates a fresh owned schema instead of guessing
+  ownership.
+- [x] `./dev.sh` serves the Microsoft login gate and completes local confidential-app login.
+- [x] Two allowlisted personal accounts pass the isolated review/file walkthrough locally.
+- [x] One unlisted account is denied without persisted identity or session state.
+- [x] Callback replay, logout, CSRF, exact-Origin, and session persistence across backend restart
+  are manually verified locally.
+- [x] Consent contains `User.Read` and `Mail.Send` only; no Outlook send endpoint or control exists.
+- [ ] The Microsoft-login revision deploys to the existing Container App and replaces the earlier
+  shared-password runtime.
+- [ ] Live allowlist removal blocks API access after configuration reload on the deployed origin.
+- [ ] Hosted verification repeats the two-account, one-denied-account, and logout walkthrough from
+  the allowlisted network.

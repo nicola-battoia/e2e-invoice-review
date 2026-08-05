@@ -41,6 +41,30 @@ param azureOpenAIEndpoint string
 @description('Azure OpenAI deployment name.')
 param azureOpenAIDeployment string
 
+@description('Microsoft confidential web application client ID.')
+param microsoftClientId string
+
+@description('Microsoft personal-account authorization authority.')
+param microsoftAuthority string
+
+@description('Exact Microsoft web callback registered for this Container App.')
+param microsoftRedirectUri string
+
+@description('Space-delimited delegated Microsoft Graph scopes.')
+param microsoftLoginScopes string = 'User.Read Mail.Send'
+
+@description('Comma-separated exact Microsoft account allowlist.')
+param microsoftAllowedEmails string
+
+@description('Public frontend origin used for redirects, CORS, and CSRF.')
+param frontendBaseUrl string
+
+@description('Whether application and CSRF cookies require HTTPS.')
+param sessionCookieSecure bool = true
+
+@description('Application session lifetime in seconds.')
+param sessionTtlSeconds int = 28800
+
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
   name: environmentName
 }
@@ -105,13 +129,13 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
         }
         {
           identity: identity.id
-          keyVaultUrl: '${keyVaultUri}secrets/invoice-review-password'
-          name: 'invoice-review-password'
+          keyVaultUrl: '${keyVaultUri}secrets/microsoft-client-secret'
+          name: 'microsoft-client-secret'
         }
         {
           identity: identity.id
-          keyVaultUrl: '${keyVaultUri}secrets/invoice-review-session-secret'
-          name: 'invoice-review-session-secret'
+          keyVaultUrl: '${keyVaultUri}secrets/microsoft-token-encryption-key'
+          name: 'microsoft-token-encryption-key'
         }
       ]
     }
@@ -143,12 +167,44 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
               secretRef: 'azure-openai-api-key'
             }
             {
-              name: 'INVOICE_REVIEW_PASSWORD'
-              secretRef: 'invoice-review-password'
+              name: 'MICROSOFT_CLIENT_ID'
+              value: microsoftClientId
             }
             {
-              name: 'INVOICE_REVIEW_SESSION_SECRET'
-              secretRef: 'invoice-review-session-secret'
+              name: 'MICROSOFT_CLIENT_SECRET'
+              secretRef: 'microsoft-client-secret'
+            }
+            {
+              name: 'MICROSOFT_AUTHORITY'
+              value: microsoftAuthority
+            }
+            {
+              name: 'MICROSOFT_REDIRECT_URI'
+              value: microsoftRedirectUri
+            }
+            {
+              name: 'MICROSOFT_LOGIN_SCOPES'
+              value: microsoftLoginScopes
+            }
+            {
+              name: 'MICROSOFT_ALLOWED_EMAILS'
+              value: microsoftAllowedEmails
+            }
+            {
+              name: 'MICROSOFT_TOKEN_ENCRYPTION_KEY'
+              secretRef: 'microsoft-token-encryption-key'
+            }
+            {
+              name: 'FRONTEND_BASE_URL'
+              value: frontendBaseUrl
+            }
+            {
+              name: 'SESSION_COOKIE_SECURE'
+              value: string(sessionCookieSecure)
+            }
+            {
+              name: 'SESSION_TTL_SECONDS'
+              value: string(sessionTtlSeconds)
             }
           ]
           probes: [

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, FastAPI, File, Request, Response, Upload
 from fastapi.responses import FileResponse, JSONResponse
 
 from app.accounting.catalog import get_gl_account
+from app.auth.dependencies import CurrentUserDependency, require_csrf
 from app.correction_email.schemas import CorrectionEmailDraft
 from app.invoices.schemas import (
     RejectionRequest,
@@ -41,18 +42,25 @@ def get_review_service(request: Request) -> ReviewService:
 ReviewServiceDependency = Annotated[ReviewService, Depends(get_review_service)]
 
 
-@router.post("", response_model=ReviewResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=ReviewResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_csrf)],
+)
 def upload_review(
     file: Annotated[
         UploadFile,
         File(description="One PDF, PNG, or JPEG financial document, up to 4 MB."),
     ],
     service: ReviewServiceDependency,
+    current_user: CurrentUserDependency,
 ) -> ReviewResponse:
     """Persist one validated upload without triggering provider usage."""
 
     try:
         review = service.upload(
+            owner_user_id=current_user.id,
             filename=file.filename,
             stream=file.file,
         )
@@ -62,24 +70,35 @@ def upload_review(
 
 
 @router.get("", response_model=list[ReviewSummary])
-def list_reviews(service: ReviewServiceDependency) -> list[ReviewSummary]:
+def list_reviews(
+    service: ReviewServiceDependency,
+    current_user: CurrentUserDependency,
+) -> list[ReviewSummary]:
     """Return compact local review history."""
 
-    return [_to_summary(review) for review in service.list_reviews()]
+    return [_to_summary(review) for review in service.list_reviews(current_user.id)]
 
 
 @router.get("/{review_id}", response_model=ReviewResponse)
-def get_review(review_id: str, service: ReviewServiceDependency) -> ReviewResponse:
+def get_review(
+    review_id: str,
+    service: ReviewServiceDependency,
+    current_user: CurrentUserDependency,
+) -> ReviewResponse:
     """Return the complete current state of one review."""
 
-    return _to_response(service.get_review(review_id))
+    return _to_response(service.get_review(current_user.id, review_id))
 
 
 @router.get("/{review_id}/document", response_class=FileResponse)
-def get_review_document(review_id: str, service: ReviewServiceDependency) -> FileResponse:
+def get_review_document(
+    review_id: str,
+    service: ReviewServiceDependency,
+    current_user: CurrentUserDependency,
+) -> FileResponse:
     """Stream the private source document for an inline frontend preview."""
 
-    review, document_path = service.get_document(review_id)
+    review, document_path = service.get_document(current_user.id, review_id)
     return FileResponse(
         document_path,
         media_type=review.content_type,
@@ -88,57 +107,96 @@ def get_review_document(review_id: str, service: ReviewServiceDependency) -> Fil
     )
 
 
-@router.post("/{review_id}/process", response_model=ReviewResponse)
-def process_review(review_id: str, service: ReviewServiceDependency) -> ReviewResponse:
+@router.post(
+    "/{review_id}/process",
+    response_model=ReviewResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def process_review(
+    review_id: str,
+    service: ReviewServiceDependency,
+    current_user: CurrentUserDependency,
+) -> ReviewResponse:
     """Run classification, extraction, validation, and GL suggestion synchronously."""
 
-    return _to_response(service.process(review_id))
+    return _to_response(service.process(current_user.id, review_id))
 
 
-@router.patch("/{review_id}", response_model=ReviewResponse)
+@router.patch(
+    "/{review_id}",
+    response_model=ReviewResponse,
+    dependencies=[Depends(require_csrf)],
+)
 def update_review(
     review_id: str,
     update: ReviewUpdate,
     service: ReviewServiceDependency,
+    current_user: CurrentUserDependency,
 ) -> ReviewResponse:
     """Apply reviewer corrections or choose a catalog-backed GL account."""
 
-    return _to_response(service.update(review_id, update))
+    return _to_response(service.update(current_user.id, review_id, update))
 
 
-@router.post("/{review_id}/approve", response_model=ReviewResponse)
-def approve_review(review_id: str, service: ReviewServiceDependency) -> ReviewResponse:
+@router.post(
+    "/{review_id}/approve",
+    response_model=ReviewResponse,
+    dependencies=[Depends(require_csrf)],
+)
+def approve_review(
+    review_id: str,
+    service: ReviewServiceDependency,
+    current_user: CurrentUserDependency,
+) -> ReviewResponse:
     """Approve a ready review after all deterministic errors are resolved."""
 
-    return _to_response(service.approve(review_id))
+    return _to_response(service.approve(current_user.id, review_id))
 
 
-@router.post("/{review_id}/reject", response_model=ReviewResponse)
+@router.post(
+    "/{review_id}/reject",
+    response_model=ReviewResponse,
+    dependencies=[Depends(require_csrf)],
+)
 def reject_review(
     review_id: str,
     request: RejectionRequest,
     service: ReviewServiceDependency,
+    current_user: CurrentUserDependency,
 ) -> ReviewResponse:
     """Reject a ready review with an explicit reason."""
 
-    return _to_response(service.reject(review_id, request))
+    return _to_response(service.reject(current_user.id, review_id, request))
 
 
-@router.post("/{review_id}/correction-email", response_model=CorrectionEmailDraft)
+@router.post(
+    "/{review_id}/correction-email",
+    response_model=CorrectionEmailDraft,
+    dependencies=[Depends(require_csrf)],
+)
 def draft_correction_email(
     review_id: str,
     service: ReviewServiceDependency,
+    current_user: CurrentUserDependency,
 ) -> CorrectionEmailDraft:
     """Generate one ephemeral supplier correction-email draft."""
 
-    return service.draft_correction_email(review_id)
+    return service.draft_correction_email(current_user.id, review_id)
 
 
-@router.delete("/{review_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_review(review_id: str, service: ReviewServiceDependency) -> Response:
+@router.delete(
+    "/{review_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_csrf)],
+)
+def delete_review(
+    review_id: str,
+    service: ReviewServiceDependency,
+    current_user: CurrentUserDependency,
+) -> Response:
     """Delete a review and its source file from local storage."""
 
-    service.delete(review_id)
+    service.delete(current_user.id, review_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

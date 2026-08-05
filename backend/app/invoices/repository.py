@@ -2,14 +2,14 @@
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from pathlib import Path
 
 from pydantic import TypeAdapter
-from sqlalchemy import DateTime, Integer, String, Text, create_engine, select
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, select
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.accounting.catalog import GlAccountCode
 from app.accounting.schemas import GlSuggestion
+from app.database import Base, Database
 from app.invoices.schemas import ReviewRecord, ReviewStatus
 from app.invoices.validation import ValidationIssue
 from app.schemas.document_classification import DocumentClassification
@@ -19,16 +19,17 @@ _EXTRACTION_ADAPTER = TypeAdapter(FinancialDocumentExtractionResult)
 _ISSUES_ADAPTER = TypeAdapter(list[ValidationIssue])
 
 
-class Base(DeclarativeBase):
-    """Declarative base kept private to the review repository."""
-
-
 class ReviewRow(Base):
     """SQLite representation of one review aggregate."""
 
     __tablename__ = "reviews"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner_user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        index=True,
+    )
     original_filename: Mapped[str] = mapped_column(String(255))
     stored_filename: Mapped[str] = mapped_column(String(80), unique=True)
     content_type: Mapped[str] = mapped_column(String(40))
@@ -49,19 +50,8 @@ class ReviewRow(Base):
 class ReviewRepository:
     """Own all SQLite access for review aggregates."""
 
-    def __init__(self, database_path: Path) -> None:
-        self._database_path = database_path
-        self._engine = create_engine(
-            f"sqlite:///{database_path}",
-            connect_args={"check_same_thread": False},
-        )
-        self._sessions = sessionmaker(self._engine, expire_on_commit=False)
-
-    def initialize(self) -> None:
-        """Create the local schema when the application starts."""
-
-        self._database_path.parent.mkdir(parents=True, exist_ok=True)
-        Base.metadata.create_all(self._engine)
+    def __init__(self, database: Database) -> None:
+        self._sessions = database.sessions
 
     def create(self, review: ReviewRecord) -> ReviewRecord:
         """Insert one newly uploaded review."""
@@ -70,19 +60,26 @@ class ReviewRepository:
             session.add(_to_row(review))
         return review
 
-    def get(self, review_id: str) -> ReviewRecord | None:
+    def get(self, owner_user_id: str, review_id: str) -> ReviewRecord | None:
         """Return one review or ``None`` when it does not exist."""
 
         with self._sessions() as session:
-            row = session.get(ReviewRow, review_id)
+            row = session.scalar(
+                select(ReviewRow).where(
+                    ReviewRow.id == review_id,
+                    ReviewRow.owner_user_id == owner_user_id,
+                )
+            )
             return _to_record(row) if row is not None else None
 
-    def list(self) -> Sequence[ReviewRecord]:
-        """Return newest reviews first for the local history screen."""
+    def list(self, owner_user_id: str) -> Sequence[ReviewRecord]:
+        """Return one user's newest reviews first for the history screen."""
 
         with self._sessions() as session:
             rows = session.scalars(
-                select(ReviewRow).order_by(ReviewRow.created_at.desc())
+                select(ReviewRow)
+                .where(ReviewRow.owner_user_id == owner_user_id)
+                .order_by(ReviewRow.created_at.desc())
             ).all()
             return tuple(_to_record(row) for row in rows)
 
@@ -90,17 +87,27 @@ class ReviewRepository:
         """Replace the mutable state of an existing review."""
 
         with self._sessions.begin() as session:
-            row = session.get(ReviewRow, review.id)
+            row = session.scalar(
+                select(ReviewRow).where(
+                    ReviewRow.id == review.id,
+                    ReviewRow.owner_user_id == review.owner_user_id,
+                )
+            )
             if row is None:
                 raise LookupError(f"Review {review.id} does not exist.")
             _update_row(row, review)
         return review
 
-    def delete(self, review_id: str) -> bool:
+    def delete(self, owner_user_id: str, review_id: str) -> bool:
         """Delete one review row and report whether it existed."""
 
         with self._sessions.begin() as session:
-            row = session.get(ReviewRow, review_id)
+            row = session.scalar(
+                select(ReviewRow).where(
+                    ReviewRow.id == review_id,
+                    ReviewRow.owner_user_id == owner_user_id,
+                )
+            )
             if row is None:
                 return False
             session.delete(row)
@@ -114,6 +121,7 @@ def _to_row(review: ReviewRecord) -> ReviewRow:
 
 
 def _update_row(row: ReviewRow, review: ReviewRecord) -> None:
+    row.owner_user_id = review.owner_user_id
     row.original_filename = review.original_filename
     row.stored_filename = review.stored_filename
     row.content_type = review.content_type
@@ -144,6 +152,7 @@ def _update_row(row: ReviewRow, review: ReviewRecord) -> None:
 def _to_record(row: ReviewRow) -> ReviewRecord:
     return ReviewRecord(
         id=row.id,
+        owner_user_id=row.owner_user_id,
         original_filename=row.original_filename,
         stored_filename=row.stored_filename,
         content_type=row.content_type,

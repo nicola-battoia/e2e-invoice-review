@@ -34,6 +34,7 @@ class ReviewRecord(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: str
+    owner_user_id: str
     original_filename: str
     stored_filename: str
     content_type: str

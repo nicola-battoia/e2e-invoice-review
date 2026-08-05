@@ -10,6 +10,18 @@ export type DocumentType = 'invoice' | 'receipt' | 'other'
 export type FinancialDocumentType = Exclude<DocumentType, 'other'>
 export type IssueSeverity = 'error' | 'warning'
 
+export interface CurrentUser {
+  id: string
+  email: string
+  displayName: string
+}
+
+export interface AuthSession {
+  user: CurrentUser
+  csrfToken: string
+  expiresAt: string
+}
+
 export interface ValidationIssue {
   code: string
   field: string | null

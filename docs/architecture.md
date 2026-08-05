@@ -8,19 +8,25 @@ Invoice Review will be built as a small local full-stack application. The learne
 - Deterministic invoice and receipt rules remain separate from model extraction.
 - Routes own HTTP concerns, a service owns orchestration, and a repository owns SQLite access.
 - Environment values are read through one backend settings module and one frontend environment module.
+- Microsoft credentials and delegated tokens remain in the backend; React receives only ordinary
+  user/session status and a session-bound CSRF value.
+- Every review lookup and source-file access is scoped by the current stable Microsoft user.
 - A person approves, rejects, or requests a supplier correction after seeing evidence and uncertainty.
 
 ## Target flow
 
 ```mermaid
 flowchart LR
-    user[Finance administrator] --> ui[React review UI]
-    ui --> api[FastAPI]
+    user[Finance administrator] --> identity[Microsoft personal-account login]
+    identity --> allowlist[Exact configured email allowlist]
+    allowlist --> ui[React review UI]
+    ui -->|HttpOnly session plus CSRF| api[FastAPI]
+    api --> auth[(Users, sessions, encrypted MSAL cache)]
     api --> providers[Azure provider adapters]
     providers --> normalized[Normalized document data]
     normalized --> rules[Deterministic finance rules]
     rules --> db[(SQLite)]
-    db --> ui
+    db -->|Owner-scoped reviews and files| ui
 ```
 
 ## Starter checkpoint

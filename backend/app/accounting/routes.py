@@ -1,10 +1,15 @@
 """HTTP interface for the application-owned GL catalog."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from app.accounting.catalog import GENERAL_GL_CATALOG, GlAccount
+from app.auth.dependencies import get_current_user
 
-router = APIRouter(prefix="/api/gl-accounts", tags=["accounting"])
+router = APIRouter(
+    prefix="/api/gl-accounts",
+    tags=["accounting"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
 @router.get("")

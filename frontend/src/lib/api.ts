@@ -1,5 +1,6 @@
 import { apiBaseUrl } from './env'
 import type {
+  AuthSession,
   CorrectionEmailDraft,
   DocumentType,
   EditableLineItem,
@@ -17,6 +18,9 @@ import type {
   ReviewUpdateInput,
   ValidationIssue,
 } from './types'
+
+let csrfToken: string | null = null
+let unauthorizedHandler: (() => void) | null = null
 
 const reviewStatuses: readonly ReviewStatus[] = [
   'uploaded',
@@ -37,6 +41,32 @@ export class ApiError extends Error {
     super(message)
     this.name = 'ApiError'
     this.status = status
+  }
+}
+
+export function configureAuthentication(
+  token: string | null,
+  onUnauthorized: (() => void) | null,
+) {
+  csrfToken = token
+  unauthorizedHandler = onUnauthorized
+}
+
+export function getMicrosoftLoginUrl(): string {
+  return new URL('/api/auth/microsoft/start', `${apiBaseUrl}/`).toString()
+}
+
+export function getSession(): Promise<AuthSession> {
+  return requestJson('/api/session', 200, parseAuthSession, { method: 'GET' })
+}
+
+export async function logout(): Promise<void> {
+  const response = await request('/api/logout', { method: 'POST' })
+  if (response.status !== 204) {
+    throw new ApiError(
+      response.status,
+      `The backend returned an unexpected HTTP status (${response.status}).`,
+    )
   }
 }
 
@@ -139,15 +169,29 @@ async function requestJson<Result>(
 
 async function request(path: string, init: RequestInit): Promise<Response> {
   let response: Response
+  const method = (init.method ?? 'GET').toUpperCase()
+  const headers = new Headers(init.headers)
+  if (method === 'POST' || method === 'PATCH' || method === 'DELETE') {
+    if (csrfToken === null) throw new ApiError(401, 'Your application session has expired.')
+    headers.set('X-CSRF-Token', csrfToken)
+  }
   try {
-    response = await fetch(`${apiBaseUrl}${path}`, init)
+    response = await fetch(`${apiBaseUrl}${path}`, {
+      ...init,
+      credentials: 'include',
+      headers,
+    })
   } catch {
     throw new ApiError(
       null,
       'Could not reach the Invoice Review backend. Check that it is running and try again.',
     )
   }
-  if (!response.ok) throw new ApiError(response.status, await readErrorMessage(response))
+  if (!response.ok) {
+    const message = await readErrorMessage(response)
+    if (response.status === 401) unauthorizedHandler?.()
+    throw new ApiError(response.status, message)
+  }
   return response
 }
 
@@ -165,6 +209,8 @@ function reviewPath(reviewId: string, suffix = ''): string {
 
 async function readErrorMessage(response: Response): Promise<string> {
   const fallbackMessages: Partial<Record<number, string>> = {
+    401: 'Your application session has expired.',
+    403: 'This request is not allowed for the current session.',
     400: 'The backend could not accept this upload.',
     404: 'This review no longer exists.',
     409: 'This action is not available for the review in its current state.',
@@ -189,6 +235,20 @@ async function readErrorMessage(response: Response): Promise<string> {
     // Keep the status-specific fallback for non-JSON error responses.
   }
   return fallback
+}
+
+function parseAuthSession(value: unknown): AuthSession {
+  const record = requireRecord(value)
+  const user = requireRecord(record.user)
+  return {
+    user: {
+      id: requireString(user, 'id'),
+      email: requireString(user, 'email'),
+      displayName: requireString(user, 'display_name'),
+    },
+    csrfToken: requireString(record, 'csrf_token'),
+    expiresAt: requireString(record, 'expires_at'),
+  }
 }
 
 function parseReview(value: unknown): Review {

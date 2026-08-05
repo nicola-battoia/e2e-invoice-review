@@ -69,10 +69,12 @@ The backend application is split by responsibility:
 | Path | Scope |
 | --- | --- |
 | `app/main.py` | Creates FastAPI, wires the repository and services, initializes local storage, enables localhost CORS, registers routes, and exposes `/health`. Azure construction stays lazy. |
-| `app/config.py` | The only backend configuration boundary. It contains fixed Northstar policy values, local data paths, Azure settings, and deployment login settings. |
+| `app/config.py` | The only backend configuration boundary. It contains fixed Northstar policy values, local data paths, Azure settings, and Microsoft login/session settings. |
+| `app/auth/` | Owns confidential Microsoft login, the exact allowlist, users, encrypted MSAL connections, application sessions, and CSRF dependencies. |
+| `app/database.py` | Shares the SQLAlchemy engine/base and enforces an explicit SQLite schema version without guessing legacy ownership. |
 | `app/invoices/` | The main review feature. `routes.py` owns HTTP, `service.py` owns workflow and lifecycle changes, `repository.py` owns SQLite, `schemas.py` owns request/response models, and `validation.py` contains pure finance rules. |
 | `app/pipeline/` | Runs classification, extraction, validation, and GL categorization in a fixed order using a provider-independent context. `factory.py` builds the concrete services and providers. |
-| `app/providers/` | Isolates Azure SDK and PydanticAI details. Other backend folders receive ordinary Pydantic models, not Azure SDK objects. |
+| `app/providers/` | Isolates Azure, PydanticAI, MSAL, and Microsoft Graph details. Other backend folders receive provider-independent values. |
 | `app/services/` | Prepares provider-independent inputs for classification, Document Intelligence model selection, and GL categorization. `prompts/` keeps reusable AI instructions separate from orchestration. |
 | `app/schemas/` | Shared provider-independent models for document classification, raw Document Intelligence data, normalized invoice/receipt fields, evidence, confidence, and provenance. |
 | `app/accounting/` | Owns the fixed ten-account Northstar GL catalog, validates model-selected codes, and exposes the catalog through `/api/gl-accounts`. The model cannot invent accounting policy. |
@@ -81,7 +83,8 @@ The backend application is split by responsibility:
 The most important backend dependency direction is:
 
 ```text
-FastAPI routes -> ReviewService -> pipeline / pure validation / repository / correction email
+React -> Microsoft session gate -> FastAPI CurrentUser / CSRF dependencies
+FastAPI routes -> ReviewService -> pipeline / pure validation / owner-scoped repository / correction email
 pipeline steps -> application services -> provider interfaces -> Azure adapters
 repository -> SQLite
 ```
@@ -97,9 +100,9 @@ This folder is a Vite-built React single-page application. `package.json`, `pnpm
 | Path | Scope |
 | --- | --- |
 | `src/main.tsx` | Browser entry point. It mounts the React application and loads global styles. |
-| `src/App.tsx` | Top-level state machine for welcome, processing, review, and history views. It coordinates all API calls and keeps transient file, progress, form, and error state. There is no router or global state library. |
+| `src/App.tsx` | Loads the Microsoft application session before mounting the welcome, processing, review, and history workflow. User and CSRF state remain in memory. |
 | `src/components/` | Focused UI pieces for upload/drop, local and server document preview, estimated processing, editable review fields, issues, GL selection, decisions, history, deletion, rejection, and correction-email dialogs. |
-| `src/lib/api.ts` | The only HTTP client. It uses native `fetch`, converts backend snake_case to frontend camelCase, validates every untrusted response shape, and serializes review updates. |
+| `src/lib/api.ts` | The only HTTP client. It includes cookies, attaches CSRF to mutations, handles expiry, validates untrusted responses, and converts API shapes. |
 | `src/lib/types.ts` | Application-facing TypeScript types for reviews, extractions, issues, GL accounts, and email drafts. |
 | `src/lib/reviewForm.ts` | Pure form helpers that create editable state, detect changes, build minimal PATCH payloads, and check required fields before submission. |
 | `src/lib/files.ts` | Browser-side file type, size, format, and preview helpers. The backend repeats the security-critical checks. |
@@ -143,8 +146,8 @@ This folder adds an optional Azure-hosted test deployment without changing the l
 
 - `Dockerfile` builds the React assets and Python environment in separate stages, then runs both
   through one unprivileged FastAPI container.
-- `web.py` wraps the API and compiled frontend with a shared-password login and an eight-hour signed
-  cookie. `/login` supports sign-in; `/health` is the only non-login route that bypasses the cookie.
+- `web.py` serves the public Microsoft-login shell and adds deployment security headers. FastAPI
+  routes enforce allowlisted application sessions, per-user ownership, CSRF, and exact Origin.
 - `azure/foundation.bicep` creates ACR, Azure Files, Log Analytics, a Container Apps environment,
   Key Vault, a managed identity, and required role assignments.
 - `azure/application.bicep` deploys one IP-allowlisted Container App, injects Key Vault secrets,
@@ -164,10 +167,10 @@ Files and must not be scaled beyond its single-worker, single-replica design.
 - Correction-email generation is an optional extra Azure OpenAI call using normalized values and
   allowed issue details only.
 - VAT checks are offline structure/checksum checks. The app does not claim live VIES registration.
-- There are no queues, workers, batch processing, email ingestion or sending, accounting-system
-  integrations, or production identity system.
-- The local FastAPI app has no authentication. Password and IP protection apply only to the optional
-  Azure deployment entrypoint.
+- There are no queues, workers, batch processing, email ingestion or sending, or accounting-system
+  integrations.
+- Local and hosted FastAPI use the same backend-owned Microsoft login. The hosted IP restriction
+  remains an additional network boundary rather than user identity.
 
 ## Current implementation note
 
@@ -177,8 +180,8 @@ That reviewer/merge step is not present in the current source tree. In the code 
 normalized financial fields come only from Document Intelligence; Azure OpenAI is used for document
 classification, GL suggestion, and optional correction-email drafting.
 
-The root and frontend README files also retain starter-branch wording that says application code is
-absent, but this checkout contains the completed backend, frontend, and deployment implementation.
+The root README retains starter-branch teaching wording, but this checkout contains the completed
+backend, frontend, deployment, and Microsoft-login implementation.
 
 ## Verification approach
 

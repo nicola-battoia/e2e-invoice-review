@@ -2,23 +2,28 @@ import { useEffect, useRef, useState } from 'react'
 
 import { AppHeader } from './components/AppHeader'
 import { HistoryScreen } from './components/HistoryScreen'
+import { MicrosoftLogin } from './components/MicrosoftLogin'
 import { ProcessingStatus } from './components/ProcessingStatus'
 import { ReviewScreen } from './components/ReviewScreen'
 import { WelcomeUploadScreen } from './components/WelcomeUploadScreen'
 import {
   ApiError,
   approveReview,
+  configureAuthentication,
   deleteReview,
   draftCorrectionEmail,
   getReview,
+  getSession,
   listGlAccounts,
   listReviews,
+  logout,
   processReview,
   rejectReview,
   updateReview,
   uploadReview,
 } from './lib/api'
 import type {
+  AuthSession,
   CorrectionEmailDraft,
   GlAccount,
   Review,
@@ -35,6 +40,93 @@ interface WorkflowError {
 }
 
 function App() {
+  const [authSession, setAuthSession] = useState<AuthSession | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [loginMessage, setLoginMessage] = useState<string | null>(() => callbackMessage())
+  const [signOutBusy, setSignOutBusy] = useState(false)
+  const [signOutError, setSignOutError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (window.location.search !== '') {
+      window.history.replaceState({}, document.title, window.location.pathname)
+    }
+    let active = true
+    void getSession()
+      .then((session) => {
+        if (!active) return
+        setAuthSession(session)
+        setLoginMessage(null)
+      })
+      .catch((reason: unknown) => {
+        if (!active) return
+        const error = workflowError(reason)
+        if (error.status === 403) {
+          setLoginMessage('This Microsoft account is no longer allowed to use Invoice Review.')
+        } else if (error.status !== 401) {
+          setLoginMessage(error.message)
+        }
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (authSession === null) {
+      configureAuthentication(null, null)
+      return
+    }
+    configureAuthentication(authSession.csrfToken, () => {
+      configureAuthentication(null, null)
+      setAuthSession(null)
+      setLoginMessage('Your secure session expired. Sign in again to continue.')
+    })
+    return () => configureAuthentication(null, null)
+  }, [authSession])
+
+  async function signOut() {
+    if (signOutBusy) return
+    setSignOutBusy(true)
+    setSignOutError(null)
+    try {
+      await logout()
+      configureAuthentication(null, null)
+      setAuthSession(null)
+      setLoginMessage('You have signed out securely.')
+    } catch (reason: unknown) {
+      setSignOutError(errorMessage(reason))
+    } finally {
+      setSignOutBusy(false)
+    }
+  }
+
+  if (authLoading) return <MicrosoftLogin loading message={null} />
+  if (authSession === null) return <MicrosoftLogin loading={false} message={loginMessage} />
+
+  return (
+    <ReviewWorkspace
+      session={authSession}
+      signOutBusy={signOutBusy}
+      signOutError={signOutError}
+      onSignOut={() => void signOut()}
+    />
+  )
+}
+
+function ReviewWorkspace({
+  session,
+  signOutBusy,
+  signOutError,
+  onSignOut,
+}: {
+  session: AuthSession
+  signOutBusy: boolean
+  signOutError: string | null
+  onSignOut: () => void
+}) {
   const [view, setView] = useState<AppView>('welcome')
   const [welcomePhase, setWelcomePhase] = useState<WelcomePhase>('idle')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
@@ -320,16 +412,27 @@ function App() {
     setHistoryItems((items) => items.filter((item) => item.id !== reviewId))
   }
 
-  const headerDisabled = requestBusy || openingHistoryId !== null
+  const headerDisabled = requestBusy || openingHistoryId !== null || signOutBusy
 
   return (
     <div className="min-h-screen">
       <AppHeader
         currentView={view}
         disabled={headerDisabled}
+        user={session.user}
         onNewReview={() => newReview()}
         onHistory={showHistory}
+        onSignOut={onSignOut}
       />
+
+      {signOutError !== null && (
+        <p
+          className="mx-auto mt-4 max-w-3xl rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+          role="alert"
+        >
+          {signOutError}
+        </p>
+      )}
 
       {view === 'welcome' && (
         <WelcomeUploadScreen
@@ -422,6 +525,14 @@ function workflowError(reason: unknown): WorkflowError {
 
 function errorMessage(reason: unknown): string {
   return workflowError(reason).message
+}
+
+function callbackMessage(): string | null {
+  const outcome = new URLSearchParams(window.location.search).get('auth')
+  if (outcome === 'denied') return 'This Microsoft account is not on the Invoice Review allowlist.'
+  if (outcome === 'cancelled') return 'Microsoft sign-in was cancelled. You can try again.'
+  if (outcome === 'failed') return 'Microsoft sign-in could not be completed. Start a new sign-in.'
+  return null
 }
 
 export default App

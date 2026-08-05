@@ -126,11 +126,11 @@ class ReviewService:
         """Create local persistence without loading provider credentials."""
 
         self._upload_directory.mkdir(parents=True, exist_ok=True)
-        self._repository.initialize()
 
     def upload(
         self,
         *,
+        owner_user_id: str,
         filename: str | None,
         stream: BinaryIO,
     ) -> ReviewRecord:
@@ -142,11 +142,14 @@ class ReviewService:
 
         review_id = str(uuid4())
         stored_filename = f"{review_id}{suffix}"
-        document_path = self._upload_directory / stored_filename
+        owner_directory = self._upload_directory / owner_user_id
+        owner_directory.mkdir(parents=True, exist_ok=True)
+        document_path = owner_directory / stored_filename
         document_path.write_bytes(payload)
 
         review = ReviewRecord(
             id=review_id,
+            owner_user_id=owner_user_id,
             original_filename=original_filename,
             stored_filename=stored_filename,
             content_type=canonical_content_type,
@@ -158,32 +161,32 @@ class ReviewService:
             document_path.unlink(missing_ok=True)
             raise
 
-    def list_reviews(self) -> tuple[ReviewRecord, ...]:
-        """Return the local review history newest first."""
+    def list_reviews(self, owner_user_id: str) -> tuple[ReviewRecord, ...]:
+        """Return one user's review history newest first."""
 
-        return tuple(self._repository.list())
+        return tuple(self._repository.list(owner_user_id))
 
-    def get_review(self, review_id: str) -> ReviewRecord:
+    def get_review(self, owner_user_id: str, review_id: str) -> ReviewRecord:
         """Return one review or raise a workflow-specific not-found error."""
 
-        review = self._repository.get(review_id)
+        review = self._repository.get(owner_user_id, review_id)
         if review is None:
             raise ReviewNotFoundError(f"Review {review_id} was not found.")
         return review
 
-    def get_document(self, review_id: str) -> tuple[ReviewRecord, Path]:
+    def get_document(self, owner_user_id: str, review_id: str) -> tuple[ReviewRecord, Path]:
         """Return safe document metadata and its private storage path."""
 
-        review = self.get_review(review_id)
+        review = self.get_review(owner_user_id, review_id)
         document_path = self._document_path(review)
         if not document_path.is_file():
             raise ReviewProcessingError("The uploaded document is missing from local storage.")
         return review, document_path
 
-    def process(self, review_id: str) -> ReviewRecord:
+    def process(self, owner_user_id: str, review_id: str) -> ReviewRecord:
         """Run the existing financial-document pipeline once and persist its output."""
 
-        review = self.get_review(review_id)
+        review = self.get_review(owner_user_id, review_id)
         if review.status in {ReviewStatus.READY, ReviewStatus.APPROVED, ReviewStatus.REJECTED}:
             return review
         if review.status is ReviewStatus.PROCESSING:
@@ -226,7 +229,11 @@ class ReviewService:
                 "classification": context.classification,
                 "extraction": context.extraction,
                 "model_id": context.model_id,
-                "validation_issues": self._validate(context.extraction, processing_review.id),
+                "validation_issues": self._validate(
+                    context.extraction,
+                    processing_review.owner_user_id,
+                    processing_review.id,
+                ),
                 "gl_suggestion": context.gl_suggestion,
                 "selected_gl_account_code": None,
                 "rejection_reason": None,
@@ -236,10 +243,12 @@ class ReviewService:
         )
         return self._repository.save(ready_review)
 
-    def update(self, review_id: str, update: ReviewUpdate) -> ReviewRecord:
+    def update(
+        self, owner_user_id: str, review_id: str, update: ReviewUpdate
+    ) -> ReviewRecord:
         """Apply reviewer corrections and re-run deterministic validation."""
 
-        review = self._require_ready(review_id)
+        review = self._require_ready(owner_user_id, review_id)
         if review.extraction is None:
             raise ReviewConflictError("Process the document before correcting it.")
 
@@ -251,7 +260,7 @@ class ReviewService:
         if "selected_gl_account_code" in update.model_fields_set:
             selected_gl_account_code = update.selected_gl_account_code
 
-        issues = self._validate(extraction, review.id)
+        issues = self._validate(extraction, owner_user_id, review.id)
         corrected_review = review.model_copy(
             update={
                 "extraction": extraction,
@@ -262,10 +271,10 @@ class ReviewService:
         )
         return self._repository.save(corrected_review)
 
-    def approve(self, review_id: str) -> ReviewRecord:
+    def approve(self, owner_user_id: str, review_id: str) -> ReviewRecord:
         """Approve a ready review only when deterministic blockers are resolved."""
 
-        review = self._require_ready(review_id)
+        review = self._require_ready(owner_user_id, review_id)
         blockers = approval_blockers(review)
         if blockers:
             raise ReviewConflictError("Cannot approve this review: " + " ".join(blockers))
@@ -274,10 +283,12 @@ class ReviewService:
         )
         return self._repository.save(approved)
 
-    def reject(self, review_id: str, request: RejectionRequest) -> ReviewRecord:
+    def reject(
+        self, owner_user_id: str, review_id: str, request: RejectionRequest
+    ) -> ReviewRecord:
         """Reject a ready review and retain the reviewer's reason."""
 
-        review = self._require_ready(review_id)
+        review = self._require_ready(owner_user_id, review_id)
         reason = request.reason.strip()
         if not reason:
             raise InvalidCorrectionError("A rejection reason cannot contain only whitespace.")
@@ -290,10 +301,12 @@ class ReviewService:
         )
         return self._repository.save(rejected)
 
-    def draft_correction_email(self, review_id: str) -> CorrectionEmailDraft:
+    def draft_correction_email(
+        self, owner_user_id: str, review_id: str
+    ) -> CorrectionEmailDraft:
         """Generate an eligible ready review's draft without persisting or sending it."""
 
-        review = self._require_ready(review_id)
+        review = self._require_ready(owner_user_id, review_id)
         if review.extraction is None or not supplier_action_required(review):
             raise ReviewConflictError(
                 "A correction email requires a ready review with supplier-fixable issues."
@@ -311,19 +324,23 @@ class ReviewService:
                 "configuration."
             ) from exc
 
-    def delete(self, review_id: str) -> None:
+    def delete(self, owner_user_id: str, review_id: str) -> None:
         """Explicitly delete one review and its locally stored source document."""
 
-        review = self.get_review(review_id)
+        review = self.get_review(owner_user_id, review_id)
         if review.status is ReviewStatus.PROCESSING:
             raise ReviewConflictError("A review cannot be deleted while it is processing.")
         document_path = self._document_path(review)
-        if not self._repository.delete(review_id):
+        if not self._repository.delete(owner_user_id, review_id):
             raise ReviewNotFoundError(f"Review {review_id} was not found.")
         document_path.unlink(missing_ok=True)
+        try:
+            document_path.parent.rmdir()
+        except OSError:
+            pass
 
-    def _require_ready(self, review_id: str) -> ReviewRecord:
-        review = self.get_review(review_id)
+    def _require_ready(self, owner_user_id: str, review_id: str) -> ReviewRecord:
+        review = self.get_review(owner_user_id, review_id)
         if review.status is not ReviewStatus.READY:
             raise ReviewConflictError(
                 f"This action requires a ready review; current status is {review.status.value}."
@@ -333,11 +350,12 @@ class ReviewService:
     def _validate(
         self,
         extraction: FinancialDocumentExtractionResult,
+        owner_user_id: str,
         review_id: str,
     ) -> list[ValidationIssue]:
         existing_extractions = [
             review.extraction
-            for review in self._repository.list()
+            for review in self._repository.list(owner_user_id)
             if review.id != review_id and review.extraction is not None
         ]
         return validate_financial_document(
@@ -349,9 +367,9 @@ class ReviewService:
         )
 
     def _document_path(self, review: ReviewRecord) -> Path:
-        upload_root = self._upload_directory.resolve()
-        document_path = (upload_root / review.stored_filename).resolve()
-        if document_path.parent != upload_root:
+        owner_root = (self._upload_directory / review.owner_user_id).resolve()
+        document_path = (owner_root / review.stored_filename).resolve()
+        if document_path.parent != owner_root:
             raise ReviewProcessingError("The stored document path is invalid.")
         return document_path
 

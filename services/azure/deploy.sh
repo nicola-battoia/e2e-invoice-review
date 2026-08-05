@@ -10,7 +10,7 @@ APPLICATION_DEPLOYMENT="invoice-review-application"
 IMAGE_REPOSITORY="invoice-review"
 RESOURCE_GROUP="${RESOURCE_GROUP:-rg-invoice-review}"
 LOCATION="${LOCATION:-northeurope}"
-ROTATE_SESSION_SECRET="${ROTATE_SESSION_SECRET:-false}"
+ROTATE_TOKEN_ENCRYPTION_KEY="${ROTATE_TOKEN_ENCRYPTION_KEY:-false}"
 IMAGE_TAG_OVERRIDE="${IMAGE_TAG_OVERRIDE:-}"
 
 fail() {
@@ -39,14 +39,12 @@ require_variable AZURE_DOCUMENT_INTELLIGENCE_KEY
 require_variable AZURE_OPENAI_ENDPOINT
 require_variable AZURE_OPENAI_DEPLOYMENT
 require_variable AZURE_OPENAI_API_KEY
-require_variable INVOICE_REVIEW_PASSWORD
+require_variable MICROSOFT_CLIENT_ID
+require_variable MICROSOFT_CLIENT_SECRET
+require_variable MICROSOFT_ALLOWED_EMAILS
 
 if [[ "$RESOURCE_GROUP" != "rg-invoice-review" ]]; then
   fail "This project deploys only into the existing rg-invoice-review resource group."
-fi
-
-if (( ${#INVOICE_REVIEW_PASSWORD} < 16 )); then
-  fail "INVOICE_REVIEW_PASSWORD must contain at least 16 characters."
 fi
 
 if (( ${#APP_NAME} < 2 || ${#APP_NAME} > 31 )) \
@@ -55,8 +53,18 @@ if (( ${#APP_NAME} < 2 || ${#APP_NAME} > 31 )) \
   fail "APP_NAME must be 2-31 lowercase letters, numbers, or single hyphens and start with a letter."
 fi
 
-if [[ "$ROTATE_SESSION_SECRET" != "true" && "$ROTATE_SESSION_SECRET" != "false" ]]; then
-  fail "ROTATE_SESSION_SECRET must be either 'true' or 'false'."
+if [[ "$ROTATE_TOKEN_ENCRYPTION_KEY" != "true" \
+  && "$ROTATE_TOKEN_ENCRYPTION_KEY" != "false" ]]; then
+  fail "ROTATE_TOKEN_ENCRYPTION_KEY must be either 'true' or 'false'."
+fi
+
+if [[ ! "$MICROSOFT_CLIENT_ID" =~ ^[0-9a-fA-F-]{36}$ ]]; then
+  fail "MICROSOFT_CLIENT_ID must be the Entra Application client UUID."
+fi
+
+if [[ "$MICROSOFT_ALLOWED_EMAILS" == *"*"* ]] \
+  || [[ "$MICROSOFT_ALLOWED_EMAILS" != *"@"* ]]; then
+  fail "MICROSOFT_ALLOWED_EMAILS must contain exact comma-separated email addresses."
 fi
 
 if [[ -n "$IMAGE_TAG_OVERRIDE" && ! "$IMAGE_TAG_OVERRIDE" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
@@ -190,22 +198,22 @@ set_key_vault_secret() {
 printf 'Writing application secrets to Key Vault...\n'
 set_key_vault_secret document-intelligence-key "$AZURE_DOCUMENT_INTELLIGENCE_KEY"
 set_key_vault_secret azure-openai-api-key "$AZURE_OPENAI_API_KEY"
-set_key_vault_secret invoice-review-password "$INVOICE_REVIEW_PASSWORD"
+set_key_vault_secret microsoft-client-secret "$MICROSOFT_CLIENT_SECRET"
 
-if [[ "$ROTATE_SESSION_SECRET" == "true" ]] \
+if [[ "$ROTATE_TOKEN_ENCRYPTION_KEY" == "true" ]] \
   || ! az keyvault secret show \
     --vault-name "$KEY_VAULT_NAME" \
-    --name invoice-review-session-secret \
+    --name microsoft-token-encryption-key \
     --only-show-errors \
     --output none >/dev/null 2>&1; then
-  SESSION_SECRET="$(openssl rand -hex 32)"
-  set_key_vault_secret invoice-review-session-secret "$SESSION_SECRET"
-  unset SESSION_SECRET
+  TOKEN_ENCRYPTION_KEY="$(openssl rand -base64 32 | tr '+/' '-_')"
+  set_key_vault_secret microsoft-token-encryption-key "$TOKEN_ENCRYPTION_KEY"
+  unset TOKEN_ENCRYPTION_KEY
 fi
 
 cleanup
 trap - EXIT
-unset AZURE_DOCUMENT_INTELLIGENCE_KEY AZURE_OPENAI_API_KEY INVOICE_REVIEW_PASSWORD
+unset AZURE_DOCUMENT_INTELLIGENCE_KEY AZURE_OPENAI_API_KEY MICROSOFT_CLIENT_SECRET
 
 IMAGE_TAG="${IMAGE_TAG_OVERRIDE:-$GIT_SHA}"
 IMAGE_NAME="$IMAGE_REPOSITORY:$IMAGE_TAG"
@@ -253,6 +261,11 @@ az deployment group create \
     imageReference="$IMAGE_REFERENCE" \
     keyVaultUri="$KEY_VAULT_URI" \
     location="$LOCATION" \
+    microsoftAllowedEmails="$MICROSOFT_ALLOWED_EMAILS" \
+    microsoftAuthority="https://login.microsoftonline.com/consumers" \
+    microsoftClientId="$MICROSOFT_CLIENT_ID" \
+    microsoftRedirectUri="$APP_URL/api/auth/microsoft/callback" \
+    frontendBaseUrl="$APP_URL" \
     registryName="$REGISTRY_NAME" \
     revisionSuffix="$REVISION_SUFFIX" \
   --only-show-errors \

@@ -1,66 +1,96 @@
-# Azure deployment runbook
+# Azure Container Apps deployment
 
-This deployment runs the React frontend and FastAPI backend in one Azure Container Apps
-container. Azure rejects every source IP outside one required IPv4 CIDR, and the application then
-requires a shared password. Only `GET /health` bypasses the password so Container Apps can probe the
-process; the Azure IP restriction still protects that endpoint from other networks.
+This deployment serves the compiled React login shell and protected FastAPI API from one Container
+App. Azure ingress remains restricted to one IPv4 CIDR, and backend-owned Microsoft login admits
+only exact configured personal-account email addresses.
 
-This is a low-concurrency teaching deployment. It is not a production identity or data-storage
-design. In particular, SQLite remains on an SMB Azure Files mount and the app must stay at one
-Uvicorn worker and one configured replica.
+**Status (2026-08-04):** local Microsoft login, owner-scoped reviews, and the confidential Entra
+registration workflow are verified. The next operator step is redeploying the Microsoft-login
+revision to the existing Container App and repeating the hosted verification checklist below.
 
-## Existing project boundary
+## Runtime shape
 
-The deployment is intentionally scoped to the existing `rg-invoice-review` resource group. That
-group already contains `di-invoice-review` and the Azure AI/OpenAI resource. The script verifies the
-group exists and refuses to create a resource group or deploy into a differently named group.
+- One Linux/AMD64 image built by ACR and deployed by immutable digest.
+- One Uvicorn worker and exactly one Container App replica.
+- Azure Files mounted at `/app/backend/data` for SQLite, encrypted Microsoft connection state, and
+  owner-scoped uploads.
+- Key Vault references for Azure provider keys, the Microsoft confidential-client secret, and the
+  MSAL/token encryption key.
+- Public `/health` and React assets; protected review, document, GL, session, and logout API routes.
+- Production `/docs`, `/redoc`, and `/openapi.json` disabled.
 
-Within `rg-invoice-review`, the Bicep files add only the application-hosting resources:
-
-- Azure Container Registry Basic with its admin account disabled
-- StorageV2 Standard LRS, a 5-GB SMB share, and seven-day share soft delete
-- Log Analytics with 30-day retention and a Container Apps consumption environment
-- Key Vault with Azure RBAC and seven-day soft delete
-- A user-assigned identity with `AcrPull` and `Key Vault Secrets User`
-- One externally addressed Container App with HTTPS-only ingress and one mandatory allow rule
-
-The Container App has one container, one Uvicorn worker, `1 vCPU / 2 GiB`, one active revision,
-`minReplicas=1`, `maxReplicas=1`, startup/readiness/liveness probes, and the file share mounted at
-`/app/backend/data`. The SMB mount uses `nobrl` because this single-client SQLite test deployment
-cannot rely on Azure Files byte-range locks; never scale it out. The generated hostname is public
-DNS, but requests outside the configured CIDR are rejected at ingress before reaching the password
-page.
-
-The deployment reuses the Azure OpenAI and Document Intelligence endpoints and deployments already
-configured in `backend/.env`. It does not create or modify either AI resource, create model
-deployments, or consume either provider during infrastructure deployment.
+The managed identity reads Key Vault and pulls the image. It does not replace the user's delegated
+Microsoft authorization.
 
 ## Prerequisites
 
-- Azure CLI with an authenticated subscription
-- Permission to create resources and role assignments inside the existing `rg-invoice-review`.
-  `Owner`, or `Contributor` plus `User Access Administrator`, is sufficient.
-- `git`, `openssl`, and Python 3 available locally
-- A committed, clean working tree; image tags are based on the current Git commit
-- A trusted public IPv4 CIDR. Use `/32` for exactly one public address, for example
-  `203.0.113.4/32`. Obtain the real value from your network administrator or trusted network
-  tooling; do not deploy the documentation example.
-- Existing provider values in the ignored `backend/.env`
-
-The script installs the Azure CLI Bicep component when it is missing. A local Docker daemon is not
-needed because `az acr build` performs the Linux/AMD64 build in Azure.
-
-## First deployment
-
-Run these commands from the repository root. The password prompt shown is for zsh, the default
-macOS shell. Choose at least 16 characters.
+Install Azure CLI, sign in, select the intended subscription, and install the Container Apps
+extension:
 
 ```bash
 az login
 export SUBSCRIPTION_ID="replace-with-subscription-id"
 az account set --subscription "$SUBSCRIPTION_ID"
 az extension add --name containerapp --upgrade
+```
 
+The existing resource group must be `rg-invoice-review`; the scripts deliberately do not create or
+delete it.
+
+## Register Microsoft login
+
+Use a separate app registration from the Outlook CLI reference. The checked-in permissions file
+contains delegated `User.Read` and `Mail.Send` only.
+
+```bash
+export PRODUCTION_BASE_URL="https://replace-with-container-app-origin"
+export AUTH_APP_NAME="invoice-review-outlook-web"
+./services/azure/provision-microsoft-auth.sh
+```
+
+The script creates or updates a `PersonalMicrosoftAccount` confidential web registration with:
+
+- authority `https://login.microsoftonline.com/consumers`;
+- public-client flow disabled;
+- callbacks at `http://localhost:8000/api/auth/microsoft/callback` and the exact production origin;
+- no `Mail.Read` or `Mail.ReadWrite` permission.
+
+Copy its Application client ID. Create the one-year backend credential using the command printed by
+the script. For local development, copy the Client ID, secret, and the other Microsoft values from
+`backend/.env.example` into `backend/.env`. Keep the returned secret only in the current shell until
+deployment writes it to Key Vault; never put it in source control or command output captured by CI.
+
+## Legacy review checkpoint
+
+The first owned-review schema cannot infer which Microsoft user owns old rows. Before the first
+authenticated deployment, use the existing application to delete fictional reviews or take a
+recoverable backup of the Azure Files database/uploads and then clear them explicitly. Startup fails
+with guidance if it finds any legacy review row without `owner_user_id`; it never assigns one
+automatically.
+
+For local data, stop the backend and make the reset recoverable by moving both artifacts under the
+already ignored data directory:
+
+```bash
+LEGACY_BACKUP_DIRECTORY="backend/data/legacy-before-microsoft-login-$(date -u +%Y%m%d%H%M%S)"
+mkdir -p "$LEGACY_BACKUP_DIRECTORY"
+mv backend/data/invoice-review.sqlite3 "$LEGACY_BACKUP_DIRECTORY/"
+if [[ -d backend/data/uploads ]]; then
+  mv backend/data/uploads "$LEGACY_BACKUP_DIRECTORY/"
+fi
+printf 'Legacy demo data moved to %s\n' "$LEGACY_BACKUP_DIRECTORY"
+```
+
+For the deployed Azure Files share, take a share snapshot in Azure before deleting the fictional
+reviews through the old UI or moving its database/uploads. Record the snapshot time and verify it is
+visible before deploying this schema. Do not let the deployment script delete or relabel old rows.
+
+## Deploy
+
+Set the application/network inputs, load the existing Azure provider values, and provide the
+Microsoft registration values:
+
+```bash
 export LOCATION=northeurope
 export RESOURCE_GROUP=rg-invoice-review
 export APP_NAME=invoice-review
@@ -70,162 +100,95 @@ set -a
 source backend/.env
 set +a
 
-read -r -s "INVOICE_REVIEW_PASSWORD?Application password: "
-export INVOICE_REVIEW_PASSWORD
+export MICROSOFT_CLIENT_ID="replace-with-application-client-id"
+export MICROSOFT_ALLOWED_EMAILS="reviewer1@example.com,reviewer2@example.com"
+read -r -s "MICROSOFT_CLIENT_SECRET?Microsoft client secret: "
+export MICROSOFT_CLIENT_SECRET
 echo
 
 ./services/azure/deploy.sh
-unset INVOICE_REVIEW_PASSWORD
+unset MICROSOFT_CLIENT_SECRET
 ```
 
-`backend/.env` is sourced only in your current trusted shell and is never sent as an image-build
-input. The script writes the two provider keys and application password to temporary mode-`0700`
-storage, sends them to Key Vault using file input, and removes the temporary directory before the
-image build. It never prints a secret. The session-signing secret is generated once with OpenSSL.
+The deploy script:
 
-The first deployment can take several minutes while Azure registers providers, provisions the
-Container Apps environment, propagates role assignments, and remotely builds the image. The script
-then waits up to five minutes for the exact new revision to report `RunningAtMaxScale` and `Healthy`.
-Only then does it print the protected URL, active revision, immutable image digest, and log command.
+1. validates the subscription, fixed resource group, app name, IPv4 CIDR, Microsoft ID, allowlist,
+   provider values, and clean Git worktree;
+2. deploys/reuses ACR, Azure Files, Log Analytics, the Container Apps environment, managed identity,
+   and Key Vault;
+3. writes secrets with owner-only temporary files and removes those files before the image build;
+4. generates a Fernet-compatible Microsoft token-encryption key only when one does not exist;
+5. builds an immutable Git-SHA image remotely, deploys it by digest, and waits for the exact new
+   revision to become healthy.
 
-If `az ad signed-in-user show` is unavailable because the caller is a service principal, export the
-principal's object ID before running the script:
+The production redirect and frontend base URL are derived from the Container App origin and passed
+as ordinary runtime configuration. The allowlist is configuration rather than a secret and remains
+visible to authorized Azure operators.
+
+## Verify before deployment
 
 ```bash
-export DEPLOYER_OBJECT_ID="00000000-0000-0000-0000-000000000000"
+cd backend
+uv sync --locked
+uv run --locked --no-sync ruff check app ../playground ../services
+
+cd ../frontend
+pnpm install --frozen-lockfile
+pnpm exec tsc -b --pretty false
+pnpm lint
+pnpm build
+
+cd ..
+az bicep build --file services/azure/foundation.bicep --stdout >/dev/null
+az bicep build --file services/azure/application.bicep --stdout >/dev/null
+bash -n services/azure/deploy.sh
+bash -n services/azure/provision-microsoft-auth.sh
+git diff --check
 ```
 
-## Verify the boundary
+After deployment, test from the allowed network with two listed accounts and one unlisted account:
 
-From the allowlisted network, first check process health and then open the printed HTTPS URL:
+- `/health` succeeds without login, and `/` shows Microsoft login.
+- An unauthenticated `/api/reviews` call returns `401` JSON.
+- Each allowed account sees only its own reviews and source documents.
+- The unlisted account is denied after Microsoft authentication and receives no application
+  session.
+- Logout revokes the session; a restart retains valid sessions and encrypted token caches.
+- Removing one address from `MICROSOFT_ALLOWED_EMAILS` and deploying a new revision blocks that
+  account's existing API access.
+- Consent lists `User.Read` and `Mail.Send` only, and the application exposes no send action.
 
-```bash
-APP_FQDN="$(az containerapp show \
-  --name "$APP_NAME" \
-  --resource-group "$RESOURCE_GROUP" \
-  --query properties.configuration.ingress.fqdn \
-  --output tsv)"
+## Rotation and rollback
 
-curl --fail --show-error "https://$APP_FQDN/health"
-curl --head "https://$APP_FQDN/"
-```
+Create a replacement Entra credential before the old one expires, export the replacement as
+`MICROSOFT_CLIENT_SECRET`, and redeploy. After the new revision passes login, remove the old Entra
+credential.
 
-The health request returns `{"status":"ok"}`. The root request redirects to `/login`. An API
-request without a valid signed cookie returns `401`. Entering the shared password creates an
-eight-hour `Secure`, `HttpOnly`, `SameSite=Strict` cookie. `POST /logout`, password rotation, session
-secret rotation, and expiry invalidate access.
-
-Repeat the health request from a connection outside the allowlist. Azure ingress must reject it;
-the request must not reach `/health` or `/login`.
-
-Inspect the deployed controls:
+The generated Fernet key is stable. Rotating it invalidates stored MSAL caches and in-flight login
+transactions, so users must reconnect:
 
 ```bash
-az containerapp show \
-  --name "$APP_NAME" \
-  --resource-group "$RESOURCE_GROUP" \
-  --query '{containers:properties.template.containers[].name,min:properties.template.scale.minReplicas,max:properties.template.scale.maxReplicas,restrictions:properties.configuration.ingress.ipSecurityRestrictions,volumes:properties.template.volumes}'
-
-az containerapp revision list \
-  --name "$APP_NAME" \
-  --resource-group "$RESOURCE_GROUP" \
-  --query '[].{name:name,active:properties.active,replicas:properties.replicas,image:properties.template.containers[0].image}' \
-  --output table
-```
-
-Use only files under `samples/generated/` for the browser walkthrough. Upload without processing,
-restart the active revision, and verify the review and document remain in history before testing the
-paid processing flow.
-
-## Logs
-
-Application and Uvicorn logs go to standard output and Log Analytics. Stream them with:
-
-```bash
-az containerapp logs show \
-  --name "$APP_NAME" \
-  --resource-group "$RESOURCE_GROUP" \
-  --type console \
-  --follow
-```
-
-The safe provider error stored by the application remains visible to the reviewer; the underlying
-exception is available only in these container logs.
-
-## Deploy an application change
-
-Commit the verified change and rerun the first-deployment command sequence with the same existing
-resource group, app name, CIDR, provider values, and password. Foundation deployment is incremental. If ACR
-already contains the current Git-SHA tag, the script reuses it; otherwise it performs a new remote
-build. Every run creates a fresh single active revision so current Key Vault values are loaded
-immediately.
-
-Changing `APP_NAME` creates a separate set of application-hosting resources in the same project
-group. Changing `LOCATION` after the first successful foundation deployment is unsupported; the
-script will never create a replacement resource group.
-
-## Change the allowed network
-
-Set the replacement CIDR and rerun the deployment. There is deliberately no public-open switch.
-
-```bash
-export ALLOWED_IPV4_CIDR="replace-with-new-public-ip/32"
-read -r -s "INVOICE_REVIEW_PASSWORD?Application password: "
-export INVOICE_REVIEW_PASSWORD
-echo
+export ROTATE_TOKEN_ENCRYPTION_KEY=true
 ./services/azure/deploy.sh
-unset INVOICE_REVIEW_PASSWORD
+unset ROTATE_TOKEN_ENCRYPTION_KEY
 ```
 
-Run this from the old network or another authorized Azure CLI environment. After the revision is
-ready, only the new CIDR can reach the app.
-
-## Rotate authentication
-
-Supplying a different `INVOICE_REVIEW_PASSWORD` rotates the password. Existing cookies fail because
-the cookie-signing key is derived from both the password and the stable session secret.
-
-To invalidate every session independently of the password, rotate the generated session secret:
+Rollback reuses a known ACR tag while still refreshing the current Key Vault/configuration values:
 
 ```bash
-export ROTATE_SESSION_SECRET=true
-./services/azure/deploy.sh
-unset ROTATE_SESSION_SECRET
-```
-
-The command still requires the application password and provider environment values because the
-deployment script validates and refreshes all application secrets together.
-
-## Roll back
-
-List immutable Git-SHA tags and choose a known-good one:
-
-```bash
-az acr repository show-tags \
-  --name "$(az deployment group show \
-    --name invoice-review-foundation \
-    --resource-group "$RESOURCE_GROUP" \
-    --query properties.outputs.registryName.value \
-    --output tsv)" \
-  --repository invoice-review \
-  --orderby time_desc \
-  --output table
-```
-
-Deploy the existing tag without rebuilding current source:
-
-```bash
-export IMAGE_TAG_OVERRIDE="replace-with-previous-git-sha"
+export IMAGE_TAG_OVERRIDE="replace-with-known-good-git-sha-tag"
 ./services/azure/deploy.sh
 unset IMAGE_TAG_OVERRIDE
 ```
 
-The script fails rather than building when the override tag does not exist.
+The obsolete `invoice-review-password` and `invoice-review-session-secret` Key Vault values are not
+referenced by the application and are intentionally not deleted by automation. Retire them manually
+only after the Microsoft-login deployment has been verified.
 
-## Cleanup
+## Boundaries and cleanup
 
-Never delete `rg-invoice-review` as an application cleanup step: it is shared with the existing
-Document Intelligence and Azure AI/OpenAI resources. Application cleanup is intentionally not
-automated because it destroys ACR images, logs, the SQLite database, and uploaded documents. Resolve
-the exact resource IDs created by the two deployment records and delete only those resources after
-reviewing the list. Key Vault soft delete retains its name for seven days.
+- Keep one replica while SQLite is on Azure Files; never scale this shape out.
+- Keep the current IP restriction as defense in depth, not as identity.
+- Do not commit `.env`, Microsoft/Azure secrets, databases, uploads, tokens, or real mailbox data.
+- Do not delete the shared resource group as application cleanup. Resolve and remove only explicitly
+  reviewed application-hosting resources; Key Vault soft delete retains names for seven days.

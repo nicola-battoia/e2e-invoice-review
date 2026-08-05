@@ -61,8 +61,8 @@ Start with [the client brief](docs/client-brief.md), then follow the [complete t
 
 ## Azure test deployment
 
-The completed application can be built as one password-protected Azure Container Apps image with a
-mandatory IPv4 ingress allowlist. See the [Azure deployment runbook](services/azure/README.md) for
+The completed application can be built as one Microsoft-authenticated Azure Container Apps image
+with an exact account allowlist and mandatory IPv4 ingress allowlist. See the [Azure deployment runbook](services/azure/README.md) for
 the infrastructure, prerequisites, exact Azure CLI workflow, verification, rotation, rollback, and
 cleanup instructions. The deployment reuses the existing Azure AI resources and is intentionally a
 single-replica teaching setup, not a production hosting architecture.

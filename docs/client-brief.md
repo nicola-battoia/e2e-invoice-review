@@ -12,6 +12,10 @@ All product copy, source code, documentation, and teaching content is English. O
 
 > As a finance administrator at a European company, I want to upload a multilingual invoice or receipt and receive a prepared review containing the best combined extraction, VAT and policy results, and a suggested GL account so I can approve valid documents quickly and turn supplier errors into a clear correction request.
 
+Maya enters through Microsoft login. Only exact personal Microsoft email addresses configured by
+Northstar may use the application, and every admitted reviewer sees only their own reviews and
+uploaded files.
+
 ## What's included in the build
 
 - One PDF or image per upload, with a 4 MB limit.
@@ -25,6 +29,8 @@ All product copy, source code, documentation, and teaching content is English. O
 - Separate deterministic invoice and receipt policies, duplicate detection, corrections, approval, and rejection.
 - A fixed Northstar GL catalog plus an Azure OpenAI structured suggestion that a reviewer can override.
 - SQLite, local file storage, and a guided welcome → upload/preview → process → review flow.
+- Backend-owned Microsoft login, an exact deployment-configured email allowlist, and per-user
+  review/file ownership.
 - Review history with explicit local deletion so the same invoice can be demonstrated again.
 - An on-demand Azure OpenAI correction-email draft with Copy and Close; the app never sends it.
 - A 13-document fictional multilingual corpus containing 12 invoices and one imperfect Dutch fuel receipt.
