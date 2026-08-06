@@ -65,6 +65,9 @@ param sessionCookieSecure bool = true
 @description('Application session lifetime in seconds.')
 param sessionTtlSeconds int = 28800
 
+@description('Keep legacy password secret references available while the old revision is active.')
+param preserveLegacyPasswordSecrets bool = false
+
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
   name: environmentName
 }
@@ -116,28 +119,39 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
           server: registry.properties.loginServer
         }
       ]
-      secrets: [
-        {
-          identity: identity.id
-          keyVaultUrl: '${keyVaultUri}secrets/document-intelligence-key'
-          name: 'document-intelligence-key'
-        }
-        {
-          identity: identity.id
-          keyVaultUrl: '${keyVaultUri}secrets/azure-openai-api-key'
-          name: 'azure-openai-api-key'
-        }
-        {
-          identity: identity.id
-          keyVaultUrl: '${keyVaultUri}secrets/microsoft-client-secret'
-          name: 'microsoft-client-secret'
-        }
-        {
-          identity: identity.id
-          keyVaultUrl: '${keyVaultUri}secrets/microsoft-token-encryption-key'
-          name: 'microsoft-token-encryption-key'
-        }
-      ]
+      secrets: concat([
+          {
+            identity: identity.id
+            keyVaultUrl: '${keyVaultUri}secrets/document-intelligence-key'
+            name: 'document-intelligence-key'
+          }
+          {
+            identity: identity.id
+            keyVaultUrl: '${keyVaultUri}secrets/azure-openai-api-key'
+            name: 'azure-openai-api-key'
+          }
+          {
+            identity: identity.id
+            keyVaultUrl: '${keyVaultUri}secrets/microsoft-client-secret'
+            name: 'microsoft-client-secret'
+          }
+          {
+            identity: identity.id
+            keyVaultUrl: '${keyVaultUri}secrets/microsoft-token-encryption-key'
+            name: 'microsoft-token-encryption-key'
+          }
+        ], preserveLegacyPasswordSecrets ? [
+          {
+            identity: identity.id
+            keyVaultUrl: '${keyVaultUri}secrets/invoice-review-password'
+            name: 'invoice-review-password'
+          }
+          {
+            identity: identity.id
+            keyVaultUrl: '${keyVaultUri}secrets/invoice-review-session-secret'
+            name: 'invoice-review-session-secret'
+          }
+        ] : [])
     }
     template: {
       revisionSuffix: revisionSuffix

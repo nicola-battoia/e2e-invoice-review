@@ -806,10 +806,15 @@ Run the one-year credential command printed by that script, then copy the Client
 local redirect/front-end values from `backend/.env.example`. Keep `frontend/.env` limited to
 `VITE_API_BASE_URL=http://localhost:8000`.
 
-For deployment, export `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, and the comma-separated
+For deployment, first snapshot the Azure Files share and clear the fictional legacy reviews through
+the old UI. Export `LEGACY_DATA_RESET_CONFIRMED=true`, `MICROSOFT_CLIENT_ID`, the locally verified
+`MICROSOFT_CLIENT_SECRET`, its UTC `MICROSOFT_CLIENT_SECRET_EXPIRES_AT`, and the comma-separated
 `MICROSOFT_ALLOWED_EMAILS` in addition to the existing Azure provider variables, then run
-`./services/azure/deploy.sh`. The script stores the client secret in Key Vault and creates a stable
-Fernet key there on first deployment.
+`./services/azure/deploy.sh`. The script validates the exact Entra registration, stores the client
+secret in Key Vault with its credential expiry, and creates a stable Fernet key there on first
+deployment. The first auth-boundary rollout preserves the old Container App secret definitions only
+until the password revision is inactive; it never passes the old password variables to the new
+revision.
 
 ### What you should observe
 

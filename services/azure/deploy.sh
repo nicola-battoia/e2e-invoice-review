@@ -12,6 +12,7 @@ RESOURCE_GROUP="${RESOURCE_GROUP:-rg-invoice-review}"
 LOCATION="${LOCATION:-northeurope}"
 ROTATE_TOKEN_ENCRYPTION_KEY="${ROTATE_TOKEN_ENCRYPTION_KEY:-false}"
 IMAGE_TAG_OVERRIDE="${IMAGE_TAG_OVERRIDE:-}"
+LEGACY_DATA_RESET_CONFIRMED="${LEGACY_DATA_RESET_CONFIRMED:-false}"
 
 fail() {
   printf 'Deployment error: %s\n' "$1" >&2
@@ -41,6 +42,7 @@ require_variable AZURE_OPENAI_DEPLOYMENT
 require_variable AZURE_OPENAI_API_KEY
 require_variable MICROSOFT_CLIENT_ID
 require_variable MICROSOFT_CLIENT_SECRET
+require_variable MICROSOFT_CLIENT_SECRET_EXPIRES_AT
 require_variable MICROSOFT_ALLOWED_EMAILS
 
 if [[ "$RESOURCE_GROUP" != "rg-invoice-review" ]]; then
@@ -56,6 +58,11 @@ fi
 if [[ "$ROTATE_TOKEN_ENCRYPTION_KEY" != "true" \
   && "$ROTATE_TOKEN_ENCRYPTION_KEY" != "false" ]]; then
   fail "ROTATE_TOKEN_ENCRYPTION_KEY must be either 'true' or 'false'."
+fi
+
+if [[ "$LEGACY_DATA_RESET_CONFIRMED" != "true" \
+  && "$LEGACY_DATA_RESET_CONFIRMED" != "false" ]]; then
+  fail "LEGACY_DATA_RESET_CONFIRMED must be either 'true' or 'false'."
 fi
 
 if [[ ! "$MICROSOFT_CLIENT_ID" =~ ^[0-9a-fA-F-]{36}$ ]]; then
@@ -158,6 +165,123 @@ KEY_VAULT_NAME="$(deployment_output keyVaultName)"
 KEY_VAULT_URI="$(deployment_output keyVaultUri)"
 APP_URL="https://${APP_NAME}.${ENVIRONMENT_DEFAULT_DOMAIN}"
 
+PRESERVE_LEGACY_PASSWORD_SECRETS=false
+if az containerapp show \
+  --name "$APP_NAME" \
+  --resource-group "$RESOURCE_GROUP" \
+  --only-show-errors \
+  --output none >/dev/null 2>&1; then
+  HAS_LEGACY_PASSWORD_ENV="$(az containerapp show \
+    --name "$APP_NAME" \
+    --resource-group "$RESOURCE_GROUP" \
+    --query "contains(properties.template.containers[0].env[].name, 'INVOICE_REVIEW_PASSWORD')" \
+    --output tsv)"
+  HAS_LEGACY_SESSION_ENV="$(az containerapp show \
+    --name "$APP_NAME" \
+    --resource-group "$RESOURCE_GROUP" \
+    --query "contains(properties.template.containers[0].env[].name, 'INVOICE_REVIEW_SESSION_SECRET')" \
+    --output tsv)"
+  if [[ "$HAS_LEGACY_PASSWORD_ENV" != "$HAS_LEGACY_SESSION_ENV" ]]; then
+    fail "The deployed password runtime has an inconsistent legacy environment configuration."
+  fi
+  if [[ "$HAS_LEGACY_PASSWORD_ENV" == "true" ]]; then
+    [[ "$LEGACY_DATA_RESET_CONFIRMED" == "true" ]] || fail \
+      "The password runtime is active. Snapshot and clear its legacy reviews, then set LEGACY_DATA_RESET_CONFIRMED=true."
+    PRESERVE_LEGACY_PASSWORD_SECRETS=true
+    printf 'Preserving legacy Container App secret references during the auth-boundary rollout.\n'
+  fi
+fi
+
+ENTRA_APP_METADATA="$(az ad app show \
+  --id "$MICROSOFT_CLIENT_ID" \
+  --query '{signInAudience:signInAudience,isFallbackPublicClient:isFallbackPublicClient,redirectUris:web.redirectUris,requiredResourceAccess:requiredResourceAccess}' \
+  --output json \
+  --only-show-errors)"
+ENTRA_CREDENTIAL_METADATA="$(az ad app credential list \
+  --id "$MICROSOFT_CLIENT_ID" \
+  --query '[].{displayName:displayName,startDateTime:startDateTime,endDateTime:endDateTime}' \
+  --output json \
+  --only-show-errors)"
+
+if ! python3 - \
+  "$APP_URL" \
+  "$MICROSOFT_CLIENT_SECRET_EXPIRES_AT" \
+  "$ENTRA_APP_METADATA" \
+  "$ENTRA_CREDENTIAL_METADATA" <<'PY'
+import datetime
+import json
+import sys
+
+app_url, configured_expiry, app_json, credentials_json = sys.argv[1:]
+app = json.loads(app_json)
+credentials = json.loads(credentials_json)
+
+expected_redirects = {
+    "http://localhost:8000/api/auth/microsoft/callback",
+    f"{app_url}/api/auth/microsoft/callback",
+}
+expected_graph_app_id = "00000003-0000-0000-c000-000000000000"
+expected_permission_ids = {
+    "e1fe6dd8-ba31-4d61-89e7-88639da4683d",  # User.Read
+    "e383f46e-2787-4529-855e-0e479a3ffac0",  # Mail.Send
+}
+
+if app.get("signInAudience") != "PersonalMicrosoftAccount":
+    raise SystemExit("Entra preflight failed: sign-in audience is not PersonalMicrosoftAccount.")
+if app.get("isFallbackPublicClient") is not False:
+    raise SystemExit("Entra preflight failed: fallback public-client flow is not disabled.")
+if set(app.get("redirectUris") or []) != expected_redirects:
+    raise SystemExit("Entra preflight failed: registered web callbacks are not the exact expected pair.")
+
+resource_access = app.get("requiredResourceAccess") or []
+if len(resource_access) != 1 or resource_access[0].get("resourceAppId") != expected_graph_app_id:
+    raise SystemExit("Entra preflight failed: Microsoft Graph must be the only configured API.")
+permission_ids = {item.get("id") for item in resource_access[0].get("resourceAccess") or []}
+permission_types = {item.get("type") for item in resource_access[0].get("resourceAccess") or []}
+if permission_ids != expected_permission_ids or permission_types != {"Scope"}:
+    raise SystemExit("Entra preflight failed: delegated permissions must be exactly User.Read and Mail.Send.")
+
+def parse_utc(value: str) -> datetime.datetime:
+    parsed = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        raise ValueError("timestamp is missing a timezone")
+    return parsed.astimezone(datetime.UTC)
+
+try:
+    expected_expiry = parse_utc(configured_expiry)
+except (TypeError, ValueError) as error:
+    raise SystemExit(
+        "Entra preflight failed: MICROSOFT_CLIENT_SECRET_EXPIRES_AT must be an ISO-8601 UTC timestamp."
+    ) from error
+
+now = datetime.datetime.now(datetime.UTC)
+matching_credentials = []
+for credential in credentials:
+    try:
+        start = parse_utc(credential["startDateTime"])
+        end = parse_utc(credential["endDateTime"])
+    except (KeyError, TypeError, ValueError):
+        continue
+    if (
+        credential.get("displayName") == "invoice-review-backend"
+        and end == expected_expiry
+        and start <= now < end
+    ):
+        matching_credentials.append(end)
+
+if len(matching_credentials) != 1:
+    raise SystemExit(
+        "Entra preflight failed: expected one active invoice-review-backend credential with the configured expiry."
+    )
+if matching_credentials[0] - now < datetime.timedelta(days=30):
+    raise SystemExit("Entra preflight failed: the backend credential expires in less than 30 days.")
+PY
+then
+  fail "Microsoft authentication registration validation failed."
+fi
+
+printf 'Microsoft authentication registration and credential metadata are valid.\n'
+
 printf 'Waiting for Key Vault role assignment propagation...\n'
 key_vault_ready=false
 for attempt in $(seq 1 12); do
@@ -184,21 +308,29 @@ trap cleanup EXIT
 set_key_vault_secret() {
   local secret_name="$1"
   local secret_value="$2"
+  local secret_expiry="${3:-}"
   local secret_file="$SECRET_DIRECTORY/$secret_name"
   printf '%s' "$secret_value" >"$secret_file"
-  az keyvault secret set \
+  local command=(az keyvault secret set \
     --vault-name "$KEY_VAULT_NAME" \
     --name "$secret_name" \
     --file "$secret_file" \
     --content-type text/plain \
     --only-show-errors \
-    --output none
+    --output none)
+  if [[ -n "$secret_expiry" ]]; then
+    command+=(--expires "$secret_expiry")
+  fi
+  "${command[@]}"
 }
 
 printf 'Writing application secrets to Key Vault...\n'
 set_key_vault_secret document-intelligence-key "$AZURE_DOCUMENT_INTELLIGENCE_KEY"
 set_key_vault_secret azure-openai-api-key "$AZURE_OPENAI_API_KEY"
-set_key_vault_secret microsoft-client-secret "$MICROSOFT_CLIENT_SECRET"
+set_key_vault_secret \
+  microsoft-client-secret \
+  "$MICROSOFT_CLIENT_SECRET" \
+  "$MICROSOFT_CLIENT_SECRET_EXPIRES_AT"
 
 if [[ "$ROTATE_TOKEN_ENCRYPTION_KEY" == "true" ]] \
   || ! az keyvault secret show \
@@ -265,6 +397,7 @@ az deployment group create \
     microsoftAuthority="https://login.microsoftonline.com/consumers" \
     microsoftClientId="$MICROSOFT_CLIENT_ID" \
     microsoftRedirectUri="$APP_URL/api/auth/microsoft/callback" \
+    preserveLegacyPasswordSecrets="$PRESERVE_LEGACY_PASSWORD_SECRETS" \
     frontendBaseUrl="$APP_URL" \
     registryName="$REGISTRY_NAME" \
     revisionSuffix="$REVISION_SUFFIX" \

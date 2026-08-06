@@ -81,9 +81,42 @@ fi
 printf 'Legacy demo data moved to %s\n' "$LEGACY_BACKUP_DIRECTORY"
 ```
 
-For the deployed Azure Files share, take a share snapshot in Azure before deleting the fictional
-reviews through the old UI or moving its database/uploads. Record the snapshot time and verify it is
-visible before deploying this schema. Do not let the deployment script delete or relabel old rows.
+For the deployed Azure Files share, take a share snapshot before deleting the fictional reviews.
+The current local Homebrew Azure CLI has a broken Azure Storage XML/`pyexpat` path, so run these
+data-plane commands in Azure Cloud Shell. Close every application browser tab first and do not make
+any review changes until the snapshot is visible:
+
+```bash
+RESOURCE_GROUP=rg-invoice-review
+FOUNDATION_DEPLOYMENT=invoice-review-foundation
+STORAGE_ACCOUNT_NAME="$(az deployment group show \
+  --name "$FOUNDATION_DEPLOYMENT" \
+  --resource-group "$RESOURCE_GROUP" \
+  --query properties.outputs.storageAccountName.value \
+  --output tsv)"
+DATA_SHARE_NAME="$(az deployment group show \
+  --name "$FOUNDATION_DEPLOYMENT" \
+  --resource-group "$RESOURCE_GROUP" \
+  --query properties.outputs.dataShareName.value \
+  --output tsv)"
+
+SNAPSHOT_TIME="$(az storage share snapshot \
+  --account-name "$STORAGE_ACCOUNT_NAME" \
+  --name "$DATA_SHARE_NAME" \
+  --query snapshot \
+  --output tsv)"
+az storage share list \
+  --account-name "$STORAGE_ACCOUNT_NAME" \
+  --include-snapshots \
+  --query "[?name=='$DATA_SHARE_NAME'].{name:name,snapshot:snapshot}" \
+  --output table
+printf 'Migration snapshot: %s\n' "$SNAPSHOT_TIME"
+```
+
+Record the snapshot timestamp and verify that its database and uploads are browsable. Then use the
+old shared-password UI to delete every fictional review so its normal service removes both the rows
+and source files. Confirm zero rows/files before deployment and export
+`LEGACY_DATA_RESET_CONFIRMED=true`. The deployment script never deletes or relabels old rows.
 
 ## Deploy
 
@@ -102,6 +135,8 @@ set +a
 
 export MICROSOFT_CLIENT_ID="replace-with-application-client-id"
 export MICROSOFT_ALLOWED_EMAILS="reviewer1@example.com,reviewer2@example.com"
+export MICROSOFT_CLIENT_SECRET_EXPIRES_AT="replace-with-credential-expiry-in-UTC"
+export LEGACY_DATA_RESET_CONFIRMED=true
 read -r -s "MICROSOFT_CLIENT_SECRET?Microsoft client secret: "
 export MICROSOFT_CLIENT_SECRET
 echo
@@ -112,14 +147,22 @@ unset MICROSOFT_CLIENT_SECRET
 
 The deploy script:
 
-1. validates the subscription, fixed resource group, app name, IPv4 CIDR, Microsoft ID, allowlist,
-   provider values, and clean Git worktree;
+1. validates the subscription, fixed resource group, app name, IPv4 CIDR, exact Entra audience,
+   callbacks, permissions, active credential metadata, allowlist, and clean Git worktree;
 2. deploys/reuses ACR, Azure Files, Log Analytics, the Container Apps environment, managed identity,
    and Key Vault;
-3. writes secrets with owner-only temporary files and removes those files before the image build;
-4. generates a Fernet-compatible Microsoft token-encryption key only when one does not exist;
-5. builds an immutable Git-SHA image remotely, deploys it by digest, and waits for the exact new
+3. refuses an auth-boundary upgrade until the legacy-data reset is explicitly confirmed;
+4. writes secrets with owner-only temporary files, applies the Entra credential expiry to the Key
+   Vault secret version, and removes temporary files before the image build;
+5. generates a Fernet-compatible Microsoft token-encryption key only when one does not exist;
+6. builds an immutable Git-SHA image remotely, deploys it by digest, and waits for the exact new
    revision to become healthy.
+
+On the first upgrade from the password runtime, the deployment automatically keeps the two legacy
+Container App secret definitions available to the still-active old revision. The new revision does
+not receive either password environment variable. Once a Microsoft-login revision is active, the
+next deployment stops preserving those obsolete Container App references; their Key Vault values
+remain untouched for deliberate later retirement.
 
 The production redirect and frontend base URL are derived from the Container App origin and passed
 as ordinary runtime configuration. The allowlist is configuration rather than a secret and remains
@@ -173,13 +216,21 @@ export ROTATE_TOKEN_ENCRYPTION_KEY=true
 unset ROTATE_TOKEN_ENCRYPTION_KEY
 ```
 
-Rollback reuses a known ACR tag while still refreshing the current Key Vault/configuration values:
+Rollback between Microsoft-login-compatible revisions reuses a known ACR tag while still refreshing
+the current Key Vault/configuration values:
 
 ```bash
 export IMAGE_TAG_OVERRIDE="replace-with-known-good-git-sha-tag"
 ./services/azure/deploy.sh
 unset IMAGE_TAG_OVERRIDE
 ```
+
+Do not use `IMAGE_TAG_OVERRIDE` to put the pre-ownership shared-password image on the owned schema.
+Before the new revision becomes ready, single-revision mode keeps the old runtime serving traffic.
+After the ownership migration, either fix forward with another Microsoft-compatible image or stop
+writes, restore the recorded Azure Files snapshot, and restore the old image plus its legacy
+configuration. Snapshot restoration discards data created after that checkpoint and therefore
+requires an explicit recovery decision.
 
 The obsolete `invoice-review-password` and `invoice-review-session-secret` Key Vault values are not
 referenced by the application and are intentionally not deleted by automation. Retire them manually
