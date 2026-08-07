@@ -29,9 +29,6 @@ param imageReference string
 @description('Unique lowercase suffix used to force a fresh revision.')
 param revisionSuffix string
 
-@description('Only source IPv4 CIDR allowed to reach the public ingress.')
-param allowedIPv4Cidr string
-
 @description('Azure Document Intelligence endpoint.')
 param documentIntelligenceEndpoint string
 
@@ -52,9 +49,6 @@ param microsoftRedirectUri string
 
 @description('Space-delimited delegated Microsoft Graph scopes.')
 param microsoftLoginScopes string = 'User.Read Mail.Send'
-
-@description('Comma-separated exact Microsoft account allowlist.')
-param microsoftAllowedEmails string
 
 @description('Public frontend origin used for redirects, CORS, and CSRF.')
 param frontendBaseUrl string
@@ -96,14 +90,7 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
       ingress: {
         allowInsecure: false
         external: true
-        ipSecurityRestrictions: [
-          {
-            action: 'Allow'
-            description: 'Only the explicitly configured operator network may reach this test app.'
-            ipAddressRange: allowedIPv4Cidr
-            name: 'operator-network'
-          }
-        ]
+        ipSecurityRestrictions: []
         targetPort: 8000
         traffic: [
           {
@@ -199,10 +186,6 @@ resource containerApp 'Microsoft.App/containerApps@2025-01-01' = {
             {
               name: 'MICROSOFT_LOGIN_SCOPES'
               value: microsoftLoginScopes
-            }
-            {
-              name: 'MICROSOFT_ALLOWED_EMAILS'
-              value: microsoftAllowedEmails
             }
             {
               name: 'MICROSOFT_TOKEN_ENCRYPTION_KEY'

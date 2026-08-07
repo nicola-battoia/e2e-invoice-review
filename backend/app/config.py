@@ -86,9 +86,6 @@ class AuthSettings(BaseSettings):
         default="User.Read Mail.Send",
         validation_alias="MICROSOFT_LOGIN_SCOPES",
     )
-    microsoft_allowed_emails_value: str = Field(
-        validation_alias="MICROSOFT_ALLOWED_EMAILS"
-    )
     microsoft_token_encryption_key: SecretStr = Field(
         validation_alias="MICROSOFT_TOKEN_ENCRYPTION_KEY"
     )
@@ -162,23 +159,6 @@ class AuthSettings(BaseSettings):
             raise ValueError("MICROSOFT_LOGIN_SCOPES must contain only User.Read and Mail.Send.")
         return " ".join(scopes)
 
-    @field_validator("microsoft_allowed_emails_value")
-    @classmethod
-    def parse_allowed_emails(cls, value: str) -> str:
-        """Normalize an exact email allowlist without accepting wildcards."""
-
-        emails = frozenset(item.strip().casefold() for item in value.split(",") if item.strip())
-        if not emails:
-            raise ValueError("MICROSOFT_ALLOWED_EMAILS cannot be empty.")
-        if any(
-            "*" in email
-            or email.count("@") != 1
-            or any(character.isspace() for character in email)
-            for email in emails
-        ):
-            raise ValueError("MICROSOFT_ALLOWED_EMAILS must contain exact email addresses.")
-        return ",".join(sorted(emails))
-
     @field_validator("microsoft_token_encryption_key")
     @classmethod
     def validate_token_encryption_key(cls, value: SecretStr) -> SecretStr:
@@ -206,13 +186,6 @@ class AuthSettings(BaseSettings):
         """Return the exact delegated scopes passed to MSAL."""
 
         return tuple(self.microsoft_login_scopes_value.split())
-
-    @property
-    def microsoft_allowed_emails(self) -> frozenset[str]:
-        """Return exact normalized account addresses admitted by the app."""
-
-        return frozenset(self.microsoft_allowed_emails_value.split(","))
-
 
 @lru_cache
 def get_settings() -> Settings:

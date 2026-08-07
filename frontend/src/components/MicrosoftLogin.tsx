@@ -25,7 +25,7 @@ export function MicrosoftLogin({ loading, message }: MicrosoftLoginProps) {
         ) : (
           <>
             <p className="mt-4 leading-7 text-stone-600">
-              Sign in with an approved personal Microsoft account to review financial documents.
+              Sign in with a personal Microsoft account to review financial documents.
             </p>
             {message !== null && (
               <p

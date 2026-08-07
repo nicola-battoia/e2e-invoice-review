@@ -18,7 +18,7 @@ expected errors.
 - Supported uploads: PDF, PNG, JPEG, one document per upload
 
 Microsoft login, `/health`, and the compiled login shell are public. Every review, document, and GL
-route requires an allowlisted application session; mutations additionally require the session CSRF
+route requires an authenticated application session; mutations additionally require the session CSRF
 header and exact frontend `Origin`. The process endpoint contacts Azure for the core review. The optional correction-email endpoint
 makes one additional text-only Azure OpenAI call. Uploading, reading, correcting, approving,
 rejecting, listing, previewing, and deleting reviews are local operations.
@@ -46,7 +46,7 @@ The important modules are:
 | Module | Responsibility |
 | --- | --- |
 | `backend/app/main.py` | Constructs FastAPI, initializes local storage, wires dependencies, and configures CORS. |
-| `backend/app/auth/` | Owns Microsoft login orchestration, allowlist admission, users, application sessions, CSRF, and encrypted connection state. |
+| `backend/app/auth/` | Owns Microsoft login orchestration, users, application sessions, CSRF, and encrypted connection state. |
 | `backend/app/invoices/routes.py` | Parses HTTP input, declares response models, streams documents, and maps service failures to HTTP statuses. |
 | `backend/app/invoices/service.py` | Owns upload validation, pipeline orchestration, corrections, lifecycle transitions, and approval policy. |
 | `backend/app/invoices/repository.py` | Owns SQLAlchemy models, SQLite sessions, serialization, and database operations. |
@@ -100,7 +100,7 @@ returns the stored review instead of repeating paid Azure calls. A `failed` revi
 | --- | --- | --- | --- |
 | `GET` | `/health` | None | Check local API readiness. |
 | `GET` | `/api/auth/microsoft/start` | Microsoft identity | Start a ten-minute confidential authorization-code flow. |
-| `GET` | `/api/auth/microsoft/callback` | Microsoft identity and Graph `/me` | Complete login and admit only an exact allowlisted email. |
+| `GET` | `/api/auth/microsoft/callback` | Microsoft identity and Graph `/me` | Complete login for a personal Microsoft account. |
 | `GET` | `/api/session` | None | Return ordinary current-user, CSRF, and expiry state. |
 | `POST` | `/api/logout` | None | Revoke the application session and clear its cookies. |
 | `POST` | `/api/reviews` | None | Validate and store one uploaded document. |
@@ -116,7 +116,7 @@ returns the stored review instead of repeating paid Azure calls. A `failed` revi
 | `GET` | `/api/gl-accounts` | None | Return the fixed Northstar GL catalog. |
 
 Review IDs owned by another user return `404`. Source documents live beneath that owner's upload
-directory, duplicate detection considers only that owner's history, and email remains admission and
+directory, duplicate detection considers only that owner's history, and email remains profile and
 display data rather than the stable user key.
 
 ## Recommended frontend flow
@@ -562,7 +562,7 @@ Service errors use a consistent response body:
 | --- | --- |
 | `400 Bad Request` | Missing filename, empty upload, or another malformed upload. |
 | `401 Unauthorized` | The application session is missing, expired, or revoked. |
-| `403 Forbidden` | The signed-in address was removed from the allowlist, or mutation CSRF/Origin validation failed. |
+| `403 Forbidden` | Mutation CSRF or exact-Origin validation failed. |
 | `404 Not Found` | The review ID does not exist or belongs to a different user. |
 | `409 Conflict` | The action is incompatible with the lifecycle state, approval is blocked, correction-email drafting is ineligible, processing is already running, or deletion is attempted during processing. |
 | `413 Content Too Large` | The upload exceeds 4 MB. |
@@ -582,7 +582,8 @@ than the single-string service-error shape.
 - Uploaded documents and SQLite data live under ignored `backend/data/` and must never be committed.
 - Microsoft access/refresh tokens and OAuth flow state are encrypted in SQLite; browser session and
   CSRF credentials are stored only as hashes.
-- The exact configured allowlist is reapplied whenever an application session is loaded.
+- Any personal Microsoft account may create an application session; issuer/subject claims remain the
+  stable user key and all review/file access remains owner-scoped.
 - There are no queues, workers, caches, batch endpoints, accounting integrations, or live VIES
   requests.
 - The API does not ingest or send email. The correction-email endpoint returns an ephemeral draft

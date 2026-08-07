@@ -1,4 +1,4 @@
-"""Microsoft login, allowlist, session, and CSRF orchestration."""
+"""Microsoft login, session, and CSRF orchestration."""
 
 import hashlib
 import hmac
@@ -22,10 +22,6 @@ class AuthenticationError(RuntimeError):
 
 class InvalidLoginFlowError(AuthenticationError):
     """The login transaction is absent, expired, corrupt, or already used."""
-
-
-class AccessDeniedError(AuthenticationError):
-    """The authenticated Microsoft identity is not admitted by configuration."""
 
 
 class InvalidSessionError(AuthenticationError):
@@ -92,7 +88,7 @@ class AuthService:
         callback_parameters: dict[str, str],
         prior_session_token: str | None = None,
     ) -> LoginCompletion:
-        """Consume a Microsoft callback and issue an allowlisted app session."""
+        """Consume a Microsoft callback and issue an application session."""
 
         if not transaction_token:
             raise InvalidLoginFlowError("The Microsoft login transaction is missing.")
@@ -115,12 +111,11 @@ class AuthService:
                 normalized
                 for candidate in identity.email_candidates
                 if (normalized := _normalize_email(candidate))
-                in self._settings.microsoft_allowed_emails
             ),
             None,
         )
         if email is None:
-            raise AccessDeniedError("This Microsoft account is not allowed to use Invoice Review.")
+            raise InvalidLoginFlowError("Microsoft did not return a usable email address.")
 
         session_token = secrets.token_urlsafe(32)
         csrf_token = secrets.token_urlsafe(32)
@@ -148,7 +143,7 @@ class AuthService:
         session_token: str | None,
         csrf_token: str | None,
     ) -> CurrentSession:
-        """Validate browser credentials and reapply the current allowlist."""
+        """Validate browser credentials and return the current session."""
 
         if not session_token or not csrf_token:
             raise InvalidSessionError("Authentication is required.")
@@ -160,9 +155,6 @@ class AuthService:
         )
         if current is None:
             raise InvalidSessionError("The application session expired or is invalid.")
-        if _normalize_email(current.user.email) not in self._settings.microsoft_allowed_emails:
-            self._repository.revoke_session(_digest(session_token), now)
-            raise AccessDeniedError("This Microsoft account is no longer allowed.")
         return current.model_copy(update={"csrf_token": csrf_token})
 
     def require_csrf(

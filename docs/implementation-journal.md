@@ -950,3 +950,42 @@ as supporting evidence rather than the landing experience.
 - [x] The gallery contains only generated demonstration data and no account details, review IDs,
   browser chrome, Azure identifiers, or private files.
 - [x] Locked backend/frontend checks, Bicep builds, shell syntax, and `git diff --check` pass.
+
+## Public portfolio access and open personal-account login
+
+### Outcome
+
+The portfolio deployment accepts any personal Microsoft account and gives each authenticated
+identity an isolated review/file workspace. The Container App login shell and `/health` endpoint are
+reachable from the public internet; protected APIs still require an application session, and every
+review/document operation remains owner-scoped.
+
+### Why
+
+The hosted application is now intended to be directly inspectable from the portfolio README. The
+earlier operator-network and exact-email gates prevented a new visitor from reaching or entering the
+demo even though Microsoft authentication, CSRF, encrypted token storage, and per-user ownership
+were already implemented.
+
+### Changes
+
+- Removed `MICROSOFT_ALLOWED_EMAILS` from backend settings, callback admission, session loading,
+  local examples, Container App configuration, and deployment inputs.
+- Kept the `PersonalMicrosoftAccount` Entra audience and stable issuer/subject identity; Graph `/me`
+  still supplies profile/display email data.
+- Removed the Container App IP restriction by deploying an explicit empty
+  `ipSecurityRestrictions` array.
+- Added deployment postconditions that require zero ingress restrictions and no obsolete Microsoft
+  allowlist environment variable.
+- Published the live URL at the start of the README with a fictional/non-sensitive-document notice
+  and documented the unbounded authenticated usage/cost consideration.
+
+### Verification record
+
+- [x] Locked backend/frontend installs and all static/build checks pass.
+- [x] Both Bicep templates compile and both deployment scripts pass shell syntax checks.
+- [ ] The new revision is healthy at 100% traffic with public ingress and no email-allowlist setting.
+- [ ] Public `/health` and the login shell work outside the former operator network; protected APIs
+  still return `401` without a session.
+- [ ] A personal Microsoft account completes login, receives an owner-scoped workspace, and can log
+  out without exposing credentials in logs.

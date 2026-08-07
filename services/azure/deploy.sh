@@ -34,7 +34,6 @@ require_command openssl
 require_command python3
 
 require_variable APP_NAME
-require_variable ALLOWED_IPV4_CIDR
 require_variable AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT
 require_variable AZURE_DOCUMENT_INTELLIGENCE_KEY
 require_variable AZURE_OPENAI_ENDPOINT
@@ -43,7 +42,6 @@ require_variable AZURE_OPENAI_API_KEY
 require_variable MICROSOFT_CLIENT_ID
 require_variable MICROSOFT_CLIENT_SECRET
 require_variable MICROSOFT_CLIENT_SECRET_EXPIRES_AT
-require_variable MICROSOFT_ALLOWED_EMAILS
 
 if [[ "$RESOURCE_GROUP" != "rg-invoice-review" ]]; then
   fail "This project deploys only into the existing rg-invoice-review resource group."
@@ -69,26 +67,9 @@ if [[ ! "$MICROSOFT_CLIENT_ID" =~ ^[0-9a-fA-F-]{36}$ ]]; then
   fail "MICROSOFT_CLIENT_ID must be the Entra Application client UUID."
 fi
 
-if [[ "$MICROSOFT_ALLOWED_EMAILS" == *"*"* ]] \
-  || [[ "$MICROSOFT_ALLOWED_EMAILS" != *"@"* ]]; then
-  fail "MICROSOFT_ALLOWED_EMAILS must contain exact comma-separated email addresses."
-fi
-
 if [[ -n "$IMAGE_TAG_OVERRIDE" && ! "$IMAGE_TAG_OVERRIDE" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
   fail "IMAGE_TAG_OVERRIDE is not a valid container image tag."
 fi
-
-NORMALIZED_IPV4_CIDR="$(python3 - "$ALLOWED_IPV4_CIDR" 2>/dev/null <<'PY'
-import ipaddress
-import sys
-
-network = ipaddress.ip_network(sys.argv[1], strict=False)
-if network.version != 4:
-    raise ValueError("Only IPv4 CIDRs are supported by this deployment.")
-print(network.with_prefixlen)
-PY
-)" || fail "ALLOWED_IPV4_CIDR must be a valid IPv4 CIDR."
-ALLOWED_IPV4_CIDR="$NORMALIZED_IPV4_CIDR"
 
 az account show --output none >/dev/null 2>&1 || fail "Sign in with 'az login' first."
 
@@ -376,13 +357,12 @@ IMAGE_DIGEST="$(az acr repository show \
   --output tsv)"
 IMAGE_REFERENCE="$REGISTRY_LOGIN_SERVER/$IMAGE_REPOSITORY@$IMAGE_DIGEST"
 
-printf 'Deploying protected Container App revision %s...\n' "$REVISION_SUFFIX"
+printf 'Deploying publicly reachable Container App revision %s...\n' "$REVISION_SUFFIX"
 az deployment group create \
   --name "$APPLICATION_DEPLOYMENT" \
   --resource-group "$RESOURCE_GROUP" \
   --template-file "$SCRIPT_DIRECTORY/application.bicep" \
   --parameters \
-    allowedIPv4Cidr="$ALLOWED_IPV4_CIDR" \
     appName="$APP_NAME" \
     azureOpenAIDeployment="$AZURE_OPENAI_DEPLOYMENT" \
     azureOpenAIEndpoint="$AZURE_OPENAI_ENDPOINT" \
@@ -393,7 +373,6 @@ az deployment group create \
     imageReference="$IMAGE_REFERENCE" \
     keyVaultUri="$KEY_VAULT_URI" \
     location="$LOCATION" \
-    microsoftAllowedEmails="$MICROSOFT_ALLOWED_EMAILS" \
     microsoftAuthority="https://login.microsoftonline.com/consumers" \
     microsoftClientId="$MICROSOFT_CLIENT_ID" \
     microsoftRedirectUri="$APP_URL/api/auth/microsoft/callback" \
@@ -444,11 +423,27 @@ done
 [[ "$revision_ready" == "true" ]] || fail \
   "Revision $ACTIVE_REVISION did not become healthy within five minutes. Inspect its console logs."
 
+INGRESS_RESTRICTION_COUNT="$(az containerapp show \
+  --name "$APP_NAME" \
+  --resource-group "$RESOURCE_GROUP" \
+  --query 'length(properties.configuration.ingress.ipSecurityRestrictions || `[]`)' \
+  --output tsv)"
+[[ "$INGRESS_RESTRICTION_COUNT" == "0" ]] || fail \
+  "The deployed Container App still has ingress IP restrictions."
+
+HAS_MICROSOFT_ALLOWLIST_ENV="$(az containerapp show \
+  --name "$APP_NAME" \
+  --resource-group "$RESOURCE_GROUP" \
+  --query "contains(properties.template.containers[0].env[].name, 'MICROSOFT_ALLOWED_EMAILS')" \
+  --output tsv)"
+[[ "$HAS_MICROSOFT_ALLOWLIST_ENV" == "false" ]] || fail \
+  "The deployed revision still contains MICROSOFT_ALLOWED_EMAILS."
+
 printf '\nDeployment complete.\n'
 printf 'URL:      https://%s\n' "$DEPLOYED_FQDN"
 printf 'Revision: %s\n' "$ACTIVE_REVISION"
 printf 'Image:    %s\n' "$IMAGE_REFERENCE"
-printf 'Allowed:  %s\n' "$ALLOWED_IPV4_CIDR"
+printf 'Ingress:  public HTTPS; Microsoft authentication required for application data\n'
 printf '\nStream logs with:\n'
 printf 'az containerapp logs show --name %q --resource-group %q --type console --follow\n' \
   "$APP_NAME" "$RESOURCE_GROUP"

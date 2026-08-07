@@ -6,7 +6,6 @@ from fastapi import Depends, Header, HTTPException, Request, status
 
 from app.auth.schemas import CurrentSession, CurrentUser
 from app.auth.service import (
-    AccessDeniedError,
     AuthService,
     InvalidCsrfError,
     InvalidSessionError,
@@ -37,8 +36,6 @@ def get_current_session(
             request.cookies.get(SESSION_COOKIE_NAME),
             request.cookies.get(CSRF_COOKIE_NAME),
         )
-    except AccessDeniedError as error:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(error)) from error
     except InvalidSessionError as error:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

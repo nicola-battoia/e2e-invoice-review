@@ -53,6 +53,11 @@ The AI-provider calculation below is unchanged by hosting. Upload, history, corr
 rejection, login, and health are local to the container; only process and eligible correction-email
 actions call the configured AI resources.
 
+The hosted portfolio demo is publicly reachable and accepts any personal Microsoft account. Its
+4 MB upload limit and per-user ownership constrain individual documents but do not cap the number of
+authenticated processing requests, so subscription budgets, provider quotas, and log/storage growth
+should be monitored while the public demo remains online.
+
 ## Cost of one extraction evaluation
 
 The evaluator sends 12 invoices to `prebuilt-invoice` and one fuel receipt to `prebuilt-receipt`: 13 requests and 14 pages.

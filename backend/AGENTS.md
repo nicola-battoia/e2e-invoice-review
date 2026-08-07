@@ -44,8 +44,8 @@ backend/app/
 - `app/config.py` is the only backend configuration boundary.
 - Do not call `os.getenv`, read `os.environ`, or load dotenv values in application modules.
 - Fail clearly when required configuration is absent.
-- Do not weaken allowlist admission, issuer/subject identity, encrypted caches, hashed opaque
-  credentials, owner scoping, CSRF, exact Origin, callback state, or log redaction.
+- Preserve the personal-account audience, issuer/subject identity, encrypted caches, hashed opaque
+  credentials, owner scoping, CSRF, exact Origin, callback state, and log redaction.
 - Never commit `.env`, provider keys, client secrets, token-encryption keys, databases, uploads, or
   documents outside the fictional corpus.
 

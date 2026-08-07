@@ -16,7 +16,7 @@ from app.auth.dependencies import (
 )
 from app.auth.ports import MicrosoftIdentityError, MicrosoftLoginCancelled
 from app.auth.schemas import SessionResponse
-from app.auth.service import AccessDeniedError, InvalidLoginFlowError
+from app.auth.service import InvalidLoginFlowError
 
 router = APIRouter(tags=["authentication"])
 
@@ -56,8 +56,6 @@ def complete_microsoft_login(
             dict(request.query_params),
             request.cookies.get(SESSION_COOKIE_NAME),
         )
-    except AccessDeniedError:
-        outcome = "denied"
     except MicrosoftLoginCancelled:
         outcome = "cancelled"
     except (InvalidLoginFlowError, MicrosoftIdentityError):

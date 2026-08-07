@@ -70,7 +70,7 @@ The backend application is split by responsibility:
 | --- | --- |
 | `app/main.py` | Creates FastAPI, wires the repository and services, initializes local storage, enables localhost CORS, registers routes, and exposes `/health`. Azure construction stays lazy. |
 | `app/config.py` | The only backend configuration boundary. It contains fixed Northstar policy values, local data paths, Azure settings, and Microsoft login/session settings. |
-| `app/auth/` | Owns confidential Microsoft login, the exact allowlist, users, encrypted MSAL connections, application sessions, and CSRF dependencies. |
+| `app/auth/` | Owns confidential personal Microsoft login, users, encrypted MSAL connections, application sessions, and CSRF dependencies. |
 | `app/database.py` | Shares the SQLAlchemy engine/base and enforces an explicit SQLite schema version without guessing legacy ownership. |
 | `app/invoices/` | The main review feature. `routes.py` owns HTTP, `service.py` owns workflow and lifecycle changes, `repository.py` owns SQLite, `schemas.py` owns request/response models, and `validation.py` contains pure finance rules. |
 | `app/pipeline/` | Runs classification, extraction, validation, and GL categorization in a fixed order using a provider-independent context. `factory.py` builds the concrete services and providers. |
@@ -145,10 +145,10 @@ This folder adds an optional Azure-hosted test deployment without changing the l
 - `Dockerfile` builds the React assets and Python environment in separate stages, then runs both
   through one unprivileged FastAPI container.
 - `web.py` serves the public Microsoft-login shell and adds deployment security headers. FastAPI
-  routes enforce allowlisted application sessions, per-user ownership, CSRF, and exact Origin.
+  routes enforce authenticated application sessions, per-user ownership, CSRF, and exact Origin.
 - `azure/foundation.bicep` creates ACR, Azure Files, Log Analytics, a Container Apps environment,
   Key Vault, a managed identity, and required role assignments.
-- `azure/application.bicep` deploys one IP-allowlisted Container App, injects Key Vault secrets,
+- `azure/application.bicep` deploys one publicly reachable Container App, injects Key Vault secrets,
   mounts persistent data, and fixes the service at one worker and one replica.
 - `azure/deploy.sh` validates inputs and a clean Git state, stores secrets, builds or reuses an
   immutable image, deploys a new revision, and waits for it to become healthy.
@@ -167,8 +167,8 @@ Files and must not be scaled beyond its single-worker, single-replica design.
 - VAT checks are offline structure/checksum checks. The app does not claim live VIES registration.
 - There are no queues, workers, batch processing, email ingestion or sending, or accounting-system
   integrations.
-- Local and hosted FastAPI use the same backend-owned Microsoft login. The hosted IP restriction
-  remains an additional network boundary rather than user identity.
+- Local and hosted FastAPI use the same backend-owned personal Microsoft login. Hosted ingress is
+  public, while authenticated workspaces remain owner-scoped.
 
 ## Current implementation scope
 

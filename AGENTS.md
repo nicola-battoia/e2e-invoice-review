@@ -9,12 +9,12 @@ changing the project.
 - Extraction: Azure AI Document Intelligence `prebuilt-invoice` and `prebuilt-receipt`.
 - AI behavior: Azure OpenAI Responses API for classification, GL suggestion, and correction-email
   drafting with strict structured output.
-- Identity: confidential Microsoft authorization-code flow, exact email allowlist, opaque application
-  sessions, CSRF, and encrypted MSAL caches.
+- Identity: confidential personal-Microsoft-account authorization-code flow, opaque application
+  sessions, CSRF, encrypted MSAL caches, and per-user ownership.
 - VAT checks: local EU structure/checksum validation with `python-stdnum`; no live VIES claim.
 - Frontend: Vite, React, strict TypeScript, Tailwind CSS, pnpm.
-- Hosting: one-worker/one-replica Azure Container App with Azure Files, Key Vault, ACR, and managed
-  identity.
+- Hosting: publicly reachable one-worker/one-replica Azure Container App with Azure Files, Key Vault,
+  ACR, and managed identity.
 
 ## Boundaries
 

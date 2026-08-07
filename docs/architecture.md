@@ -22,8 +22,7 @@ serves the compiled React assets and API from one Azure Container App.
 ```mermaid
 flowchart LR
     user[Finance administrator] --> identity[Microsoft personal-account login]
-    identity --> allowlist[Exact configured email allowlist]
-    allowlist --> ui[React review UI]
+    identity --> ui[React review UI]
     ui -->|HttpOnly session and CSRF| api[FastAPI]
     api --> auth[(Users, sessions, encrypted MSAL cache)]
     api --> classification[Azure OpenAI classification]
@@ -50,9 +49,10 @@ flowchart LR
 - Azure Container Apps remains at one worker and one replica while SQLite uses Azure Files.
 - A managed identity pulls from ACR and resolves Key Vault secret references.
 - The Microsoft callback and frontend origin use the exact Container App HTTPS origin.
-- The operator-network ingress allowlist remains an additional restriction, not application identity.
+- Public HTTPS ingress exposes the login shell; Microsoft authentication and owner scoping protect
+  application data.
 - Production API documentation is disabled while `/health` and the React login shell remain public
-  inside the allowed network.
+  on the internet.
 
 ## Current scope
 

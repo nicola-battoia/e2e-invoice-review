@@ -1,15 +1,15 @@
 # Azure Container Apps deployment
 
 This deployment serves the compiled React login shell and protected FastAPI API from one Container
-App. Azure ingress remains restricted to one IPv4 CIDR, and backend-owned Microsoft login admits
-only exact configured personal-account email addresses.
+App. Azure ingress is publicly reachable over HTTPS, and backend-owned Microsoft login accepts any
+personal Microsoft account while keeping reviews and files owner-scoped.
 
 **Status (2026-08-07):** Microsoft login is deployed to the existing Container App and has replaced
 the shared-password runtime. The current cleanup revision is `invoice-review--r20260807101030`, at
 100% traffic on image digest
 `sha256:bea8b7fa4ebba1226be856c7ec81128154ccdb3dc69019c533b64b6d7b6be9a7`.
-The remaining operator drills are the hosted cross-account/unlisted-account walkthrough and live
-allowlist removal/restoration; Outlook sending is not implemented.
+That revision records the earlier restricted deployment; the public-access rollout is recorded
+below. Outlook sending is not implemented.
 
 ## Runtime shape
 
@@ -128,21 +128,19 @@ files before the owned-schema revision started.
 
 ## Deploy
 
-Set the application/network inputs, load the existing Azure provider values, and provide the
-Microsoft registration values:
+Set the application inputs, load the existing Azure provider values, and provide the Microsoft
+registration values:
 
 ```bash
 export LOCATION=northeurope
 export RESOURCE_GROUP=rg-invoice-review
 export APP_NAME=invoice-review
-export ALLOWED_IPV4_CIDR="replace-with-your-public-ip/32"
 
 set -a
 source backend/.env
 set +a
 
 export MICROSOFT_CLIENT_ID="replace-with-application-client-id"
-export MICROSOFT_ALLOWED_EMAILS="reviewer1@example.com,reviewer2@example.com"
 export MICROSOFT_CLIENT_SECRET_EXPIRES_AT="replace-with-credential-expiry-in-UTC"
 export LEGACY_DATA_RESET_CONFIRMED=true
 read -r -s "MICROSOFT_CLIENT_SECRET?Microsoft client secret: "
@@ -158,16 +156,17 @@ Quote `.env` values that contain spaces, including
 
 The deploy script:
 
-1. validates the subscription, fixed resource group, app name, IPv4 CIDR, exact Entra audience,
-   callbacks, permissions, active credential metadata, allowlist, and clean Git worktree;
+1. validates the subscription, fixed resource group, app name, exact Entra audience, callbacks,
+   permissions, active credential metadata, and clean Git worktree;
 2. deploys/reuses ACR, Azure Files, Log Analytics, the Container Apps environment, managed identity,
    and Key Vault;
 3. refuses an auth-boundary upgrade until the legacy-data reset is explicitly confirmed;
 4. writes secrets with owner-only temporary files, applies the Entra credential expiry to the Key
    Vault secret version, and removes temporary files before the image build;
 5. generates a Fernet-compatible Microsoft token-encryption key only when one does not exist;
-6. builds an immutable Git-SHA image remotely, deploys it by digest, and waits for the exact new
-   revision to become healthy.
+6. builds an immutable Git-SHA image remotely, deploys it by digest, waits for the exact new
+   revision to become healthy, and confirms the IP-restriction and email-allowlist settings are
+   absent.
 
 On the first upgrade from the password runtime, the deployment automatically keeps the two legacy
 Container App secret definitions available to the still-active old revision. The new revision does
@@ -176,8 +175,7 @@ next deployment stops preserving those obsolete Container App references; their 
 remain untouched for deliberate later retirement.
 
 The production redirect and frontend base URL are derived from the Container App origin and passed
-as ordinary runtime configuration. The allowlist is configuration rather than a secret and remains
-visible to authorized Azure operators.
+as ordinary runtime configuration.
 
 ## Verify before deployment
 
@@ -200,19 +198,17 @@ bash -n services/azure/provision-microsoft-auth.sh
 git diff --check
 ```
 
-After deployment, test from the allowed network with two listed accounts and one unlisted account:
+After deployment, test from two independent public networks and with two personal Microsoft
+accounts:
 
 - `/health` succeeds without login, and `/` shows Microsoft login.
 - An unauthenticated `/api/reviews` call returns `401` JSON.
-- Each allowed account sees only its own reviews and source documents.
-- The unlisted account is denied after Microsoft authentication and receives no application
-  session.
+- Each account can sign in and sees only its own reviews and source documents.
+- A newly introduced personal Microsoft account receives an isolated empty workspace.
 - Logout revokes the session; a restart retains valid sessions and encrypted token caches.
-- Removing one address from `MICROSOFT_ALLOWED_EMAILS` and deploying a new revision blocks that
-  account's existing API access.
 - Consent lists `User.Read` and `Mail.Send` only, and the application exposes no send action.
 
-## Recorded production result — 2026-08-07
+## Recorded restricted production result — 2026-08-07
 
 - Commit `3658342` passed the locked backend/frontend installs, Ruff, TypeScript, ESLint, production
   frontend build, both Bicep builds, both shell syntax checks, and `git diff --check`.
@@ -273,7 +269,8 @@ only after the Microsoft-login deployment has been verified.
 ## Boundaries and cleanup
 
 - Keep one replica while SQLite is on Azure Files; never scale this shape out.
-- Keep the current IP restriction as defense in depth, not as identity.
+- Public access can create Azure provider usage and stored demo data. Monitor costs/log volume and
+  retain the 4 MB upload limit, authentication, CSRF, owner scoping, and explicit deletion controls.
 - Do not commit `.env`, Microsoft/Azure secrets, databases, uploads, tokens, or real mailbox data.
 - Do not delete the shared resource group as application cleanup. Resolve and remove only explicitly
   reviewed application-hosting resources; Key Vault soft delete retains names for seven days.

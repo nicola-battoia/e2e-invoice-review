@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict
 
 
 class CurrentUser(BaseModel):
-    """Allowed Microsoft user attached to protected requests."""
+    """Authenticated Microsoft user attached to protected requests."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

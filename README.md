@@ -1,5 +1,11 @@
 # Invoice Review
 
+> **Live application:** [Open Invoice Review](https://invoice-review.calmcoast-381aa647.northeurope.azurecontainerapps.io/)
+>
+> The portfolio demo is publicly reachable. Any personal Microsoft account can sign in, and each
+> account receives an isolated review/file workspace. Use only fictional or non-sensitive documents;
+> processing invokes live Azure services.
+
 Invoice Review is a human-in-the-loop web application for processing multilingual supplier invoices
 and expense receipts. It combines Azure document extraction, deterministic finance controls,
 catalog-backed GL suggestions, and an evidence-first React review workspace.
@@ -35,13 +41,13 @@ mismatch.
 - Suggests a validated Northstar GL account while leaving the final choice to the reviewer.
 - Preserves source evidence, confidence, issues, and reviewer corrections in an editable workspace.
 - Supports approval, rejection, history, deletion, and supplier correction-email drafting.
-- Uses backend-owned Microsoft login with an exact email allowlist and per-user review/file isolation.
+- Uses backend-owned personal Microsoft login with per-user review/file isolation.
 
 Correction emails are drafts only. The current application never sends email or reads a mailbox.
 
 ## Review workflow
 
-1. Sign in with an allowed personal Microsoft account.
+1. Sign in with a personal Microsoft account.
 2. Select and preview a fictional invoice or receipt.
 3. Upload the document, then explicitly start analysis.
 4. Review extracted fields beside the source document and inspect deterministic policy findings.
@@ -61,8 +67,7 @@ uploaded -> processing -> ready -> approved
 ```mermaid
 flowchart LR
     user[Finance reviewer] --> login[Microsoft personal-account login]
-    login --> allowlist[Exact configured allowlist]
-    allowlist --> react[React review workspace]
+    login --> react[React review workspace]
     react -->|Session cookie and CSRF| api[FastAPI]
     api --> identity[(Users, sessions, encrypted MSAL caches)]
     api --> openai[Azure OpenAI]
@@ -79,14 +84,15 @@ orchestration, repositories own SQLite access, and finance policy remains pure P
 ## Identity and security
 
 - Microsoft authorization-code flow runs entirely in FastAPI through a confidential Entra app.
-- Users are identified by validated issuer and subject claims; email is admission/display data.
+- Users are identified by validated issuer and subject claims; email is profile/display data.
 - Session, CSRF, and OAuth transaction identifiers are random values stored only as SHA-256 hashes.
 - MSAL flows and per-user token caches are encrypted at rest with Fernet authenticated encryption.
 - Every review and document lookup is scoped by both user ID and review ID; cross-user IDs return
   `404`.
 - Mutations require the session-bound CSRF value and an exact configured `Origin`.
 - Production cookies are `Secure`, `HttpOnly`, `SameSite=Lax`, and scoped to `/api`.
-- The deployed Container App also retains a network-level IPv4 allowlist as defense in depth.
+- The Container App is publicly reachable over HTTPS; application data still requires Microsoft
+  authentication and owner-scoped authorization.
 
 ## Technology
 
@@ -165,9 +171,10 @@ The deployed demonstration runs as one immutable container image in Azure Contai
 one worker and one replica because SQLite is persisted on Azure Files. Key Vault supplies provider
 and Microsoft secrets through managed-identity references.
 
-The hosted origin is intentionally restricted to the operator network, so it is not published as a
-public demo link. The [Azure deployment runbook](services/azure/README.md) records provisioning,
-migration, verification, rotation, and rollback.
+The hosted origin is public, while every application workspace remains protected by personal
+Microsoft authentication, CSRF, and per-user ownership. The
+[Azure deployment runbook](services/azure/README.md) records provisioning, migration, verification,
+rotation, and rollback.
 
 ## Documentation
 

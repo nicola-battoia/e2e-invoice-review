@@ -10,28 +10,27 @@ email as a side effect.
 - A separate confidential Entra web application accepts personal Microsoft accounts only.
 - Authorization uses the `consumers` authority and exact local/production callbacks.
 - Delegated consent contains `User.Read` and `Mail.Send`; no mailbox-read permission is present.
-- FastAPI completes the authorization-code flow and calls Graph `/me` before allowlist admission.
+- FastAPI completes the authorization-code flow and calls Graph `/me` before creating the user
+  session.
 - Stable identity uses validated issuer/subject claims rather than email as a primary key.
 - MSAL token caches are encrypted per user and remain backend-only.
-- Application sessions are opaque, hashed, expiring, CSRF-bound, and rechecked against the current
-  allowlist.
+- Application sessions are opaque, hashed, expiring, and CSRF-bound.
 - Reviews, duplicate detection, and source documents are owner-scoped.
 - The deployed Container App uses Key Vault references for the client secret and stable encryption
   key.
 
 ## Remaining identity verification
 
-The local two-account walkthrough is complete and hosted Microsoft sign-in is working. The following
-production exercises remain explicit operational checks:
+The local two-account walkthrough is complete, hosted Microsoft sign-in is working, and public
+ingress accepts any personal Microsoft account. The following production exercises remain explicit
+operational checks:
 
-- create one hosted review per allowed account and confirm disjoint history and files;
+- create one hosted review per account and confirm disjoint history and files;
 - confirm cross-account review/document identifiers return `404`;
-- complete authentication with an unlisted account and confirm no user, connection, or session is
-  created;
 - verify authenticated logout plus missing/wrong CSRF and wrong-Origin rejection;
 - restart the active revision and confirm the browser session and encrypted cache still work;
-- remove one address from the deployed allowlist, confirm its existing API session is denied, then
-  restore the original list.
+- confirm a newly introduced personal Microsoft account can create an isolated session and empty
+  workspace.
 
 ## Next slice: explicit Outlook sending
 
@@ -77,7 +76,7 @@ unnecessary message bodies.
 
 Verification must cover:
 
-- two allowed accounts each send a uniquely titled message to an address they control;
+- two accounts each send a uniquely titled message to an address they control;
 - each message appears exactly once in the correct account's Sent Items;
 - cross-user reviews cannot be sent;
 - repeated idempotency keys do not submit twice;
@@ -92,4 +91,4 @@ Inbox reading is not part of the send slice. A later user-requested mailbox feat
 incremental `Mail.Read` consent, owner-scoped delta cursors, safe attachment storage, and explicit
 reconciliation. Automatic ingestion additionally needs Graph change notifications, subscription
 renewal, a public webhook, and queued background processing; that architecture does not fit the
-current IP-restricted single-container deployment.
+current synchronous single-container deployment.

@@ -23,7 +23,7 @@ from app.database import Base, Database
 
 
 class UserRow(Base):
-    """Stable Microsoft identity admitted to Invoice Review."""
+    """Stable Microsoft identity authenticated by Invoice Review."""
 
     __tablename__ = "users"
 
@@ -45,7 +45,7 @@ class UserRow(Base):
 
 
 class MicrosoftConnectionRow(Base):
-    """Encrypted delegated MSAL state for one admitted user."""
+    """Encrypted delegated MSAL state for one authenticated user."""
 
     __tablename__ = "microsoft_connections"
 

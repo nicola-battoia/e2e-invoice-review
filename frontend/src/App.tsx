@@ -60,11 +60,7 @@ function App() {
       .catch((reason: unknown) => {
         if (!active) return
         const error = workflowError(reason)
-        if (error.status === 403) {
-          setLoginMessage('This Microsoft account is no longer allowed to use Invoice Review.')
-        } else if (error.status !== 401) {
-          setLoginMessage(error.message)
-        }
+        if (error.status !== 401) setLoginMessage(error.message)
       })
       .finally(() => {
         if (active) setAuthLoading(false)
@@ -529,7 +525,6 @@ function errorMessage(reason: unknown): string {
 
 function callbackMessage(): string | null {
   const outcome = new URLSearchParams(window.location.search).get('auth')
-  if (outcome === 'denied') return 'This Microsoft account is not on the Invoice Review allowlist.'
   if (outcome === 'cancelled') return 'Microsoft sign-in was cancelled. You can try again.'
   if (outcome === 'failed') return 'Microsoft sign-in could not be completed. Start a new sign-in.'
   return null
