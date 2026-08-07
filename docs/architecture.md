@@ -32,3 +32,11 @@ flowchart LR
 ## Starter checkpoint
 
 The backend exposes `GET /health`, the frontend renders the starter screen, the fictional corpus is available under `samples/`, and no completed review workflow exists on `main`.
+
+## Deployed checkpoint
+
+As of 2026-08-07, the existing Azure Container App runs the backend-owned Microsoft-login and
+owner-scoped review architecture above. The earlier shared-password runtime has been replaced;
+Azure ingress remains restricted to the operator network as an additional boundary. Azure Files
+persists schema-versioned SQLite data, encrypted per-user MSAL caches, opaque application sessions,
+and owner-scoped uploads across revisions. Outlook sending remains a later explicit-action slice.

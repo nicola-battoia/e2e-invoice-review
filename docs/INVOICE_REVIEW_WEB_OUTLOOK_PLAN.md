@@ -28,8 +28,15 @@ Complete the work in this order:
   9-10 remain pending.
 - [x] Remove the shared-password identity boundary described in section 8.
 - [x] Add the frontend login gate from section 11. The explicit send action remains pending.
-- [ ] Complete every live check in sections 12 and 13 on the deployed origin. Local Microsoft login
-  verification passed on 2026-08-04; hosted redeploy is still outstanding.
+- [x] Deploy the Microsoft-login and owned-review slice to the existing Container App. The hosted
+  login was confirmed on 2026-08-07, and the transitional password runtime/secret references were
+  removed after the recovery snapshot and owned-schema migration.
+- [ ] Complete the remaining hosted auth drills from sections 12 and 13: cross-account review/file
+  isolation with created reviews, an unlisted account, logout/CSRF, browser-session survival across
+  restart, and live allowlist removal/restoration. Local coverage for these cases passed on
+  2026-08-04.
+- [ ] Implement the explicit Outlook send slice from sections 9-13. `Mail.Send` consent and encrypted
+  per-user MSAL caches are prepared, but no send route or control exists yet.
 - [ ] Leave inbox reading and automatic ingestion for the later phase in section
   14.
 

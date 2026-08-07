@@ -854,8 +854,45 @@ Verified locally:
 - Microsoft consent lists `User.Read` and `Mail.Send` only, and the UI exposes no Outlook send
   action.
 
-Production deployment with the new Microsoft-login revision, live allowlist removal after redeploy,
-and hosted two-account verification remain pending.
+### Live production result — 2026-08-07
+
+The Microsoft-login slice now runs in the existing `invoice-review` Container App. Before migration,
+Azure Files snapshot `2026-08-07T00:00:50.0000000Z` captured the old SQLite database and all five
+legacy uploads. The five fictional reviews were deleted through the shared-password UI, followed by
+an independent `integrity=ok`, zero-row, and zero-upload check.
+
+Commit `3658342` passed the locked installs and all documented static/build checks. Deployment
+preflight confirmed the personal-account Entra audience, disabled public-client flow, exact
+localhost/production callbacks, and delegated `User.Read` plus `Mail.Send` only. The client-secret
+version in Key Vault expires with its Entra credential at `2027-08-04T19:07:53Z`; the production
+Fernet key is stable and has no routine expiry.
+
+Revision `invoice-review--r20260807000504` first activated the owned schema. After hosted Microsoft
+sign-in was confirmed, cleanup revision `invoice-review--r20260807101030` reused digest
+`sha256:bea8b7fa4ebba1226be856c7ec81128154ccdb3dc69019c533b64b6d7b6be9a7` and removed the two
+transitional Container App password-secret references. The obsolete values remain in Key Vault for
+later manual retirement.
+
+Verified on the deployed origin:
+
+- one healthy revision serves 100% of traffic with one worker/replica and the existing operator
+  network restriction;
+- `/health` and the public login shell are reachable, protected APIs return `401` without a session,
+  and production API documentation is unavailable;
+- the login transaction cookie is `Secure`, `HttpOnly`, `SameSite=Lax`, and scoped to `/api`;
+- exact-origin CORS succeeds while a different origin is rejected; missing and modified callback
+  inputs fail with a fixed safe marker;
+- the owned database is at schema version 1 with valid 64-character application/CSRF hashes and
+  Fernet ciphertext for auth flows/token caches;
+- two allowlisted Microsoft identities and encrypted connections persisted across the cleanup
+  revision, and the operator confirmed hosted Microsoft sign-in works;
+- consent remains `User.Read` plus `Mail.Send`, and no Outlook send route/control exists.
+
+The remaining hosted auth drills are cross-account review/file isolation with created reviews, an
+unlisted-account denial, logout and authenticated CSRF rejection, browser-session survival across a
+restart, and live allowlist removal/restoration. These remain unchecked even though their local
+walkthrough passed. After those drills, the next implementation slice is explicit Outlook sending;
+inbox access and automatic ingestion remain later work.
 
 ### Checkpoint
 
@@ -871,8 +908,9 @@ and hosted two-account verification remain pending.
 - [x] Callback replay, logout, CSRF, exact-Origin, and session persistence across backend restart
   are manually verified locally.
 - [x] Consent contains `User.Read` and `Mail.Send` only; no Outlook send endpoint or control exists.
-- [ ] The Microsoft-login revision deploys to the existing Container App and replaces the earlier
-  shared-password runtime.
+- [x] The Microsoft-login revision deploys to the existing Container App and replaces the earlier
+  shared-password runtime; the follow-up cleanup removes its transitional Container App secret
+  references.
 - [ ] Live allowlist removal blocks API access after configuration reload on the deployed origin.
 - [ ] Hosted verification repeats the two-account, one-denied-account, and logout walkthrough from
   the allowlisted network.

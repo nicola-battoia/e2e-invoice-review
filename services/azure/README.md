@@ -4,9 +4,12 @@ This deployment serves the compiled React login shell and protected FastAPI API 
 App. Azure ingress remains restricted to one IPv4 CIDR, and backend-owned Microsoft login admits
 only exact configured personal-account email addresses.
 
-**Status (2026-08-04):** local Microsoft login, owner-scoped reviews, and the confidential Entra
-registration workflow are verified. The next operator step is redeploying the Microsoft-login
-revision to the existing Container App and repeating the hosted verification checklist below.
+**Status (2026-08-07):** Microsoft login is deployed to the existing Container App and has replaced
+the shared-password runtime. The current cleanup revision is `invoice-review--r20260807101030`, at
+100% traffic on image digest
+`sha256:bea8b7fa4ebba1226be856c7ec81128154ccdb3dc69019c533b64b6d7b6be9a7`.
+The remaining operator drills are the hosted cross-account/unlisted-account walkthrough and live
+allowlist removal/restoration; Outlook sending is not implemented.
 
 ## Runtime shape
 
@@ -118,6 +121,11 @@ old shared-password UI to delete every fictional review so its normal service re
 and source files. Confirm zero rows/files before deployment and export
 `LEGACY_DATA_RESET_CONFIRMED=true`. The deployment script never deletes or relabels old rows.
 
+The production migration used snapshot `2026-08-07T00:00:50.0000000Z`. It contains the pre-migration
+SQLite database and all five legacy uploads. All five fictional reviews were then deleted through
+the old UI; container-side inspection returned `integrity=ok`, zero review rows, and zero upload
+files before the owned-schema revision started.
+
 ## Deploy
 
 Set the application/network inputs, load the existing Azure provider values, and provide the
@@ -144,6 +152,9 @@ echo
 ./services/azure/deploy.sh
 unset MICROSOFT_CLIENT_SECRET
 ```
+
+Quote `.env` values that contain spaces, including
+`MICROSOFT_LOGIN_SCOPES="User.Read Mail.Send"`, before sourcing the file from a shell.
 
 The deploy script:
 
@@ -200,6 +211,29 @@ After deployment, test from the allowed network with two listed accounts and one
 - Removing one address from `MICROSOFT_ALLOWED_EMAILS` and deploying a new revision blocks that
   account's existing API access.
 - Consent lists `User.Read` and `Mail.Send` only, and the application exposes no send action.
+
+## Recorded production result — 2026-08-07
+
+- Commit `3658342` passed the locked backend/frontend installs, Ruff, TypeScript, ESLint, production
+  frontend build, both Bicep builds, both shell syntax checks, and `git diff --check`.
+- Entra preflight confirmed personal accounts only, public-client flow disabled, the exact localhost
+  and production callbacks, and delegated `User.Read` plus `Mail.Send` only. The backend credential
+  and matching Key Vault secret version expire at `2027-08-04T19:07:53Z`.
+- The first Microsoft revision, `invoice-review--r20260807000504`, activated the owned schema after
+  the recorded snapshot/reset. The cleanup revision, `invoice-review--r20260807101030`, reused the
+  same immutable digest and removed the transitional password secret references.
+- The final Container App has one active healthy revision, one worker/replica, the exact existing
+  network restriction, Microsoft-only auth environment variables, and four current secret
+  references. The obsolete password values remain untouched in Key Vault for manual retirement.
+- `/health` and the React login shell return `200`; unauthenticated session/review APIs return `401`;
+  `/docs` and `/openapi.json` return `404`. Correct-origin CORS succeeds and a different origin is
+  rejected. Missing and modified callbacks return a fixed safe auth marker.
+- The production database reports schema version 1 and `integrity=ok`. Hosted sign-in created two
+  stable users with two Fernet-encrypted Microsoft caches; application/CSRF identifiers remain
+  64-character hashes, and those records survived the cleanup revision.
+- Hosted Microsoft sign-in was confirmed by the operator. Cross-account review/file isolation with
+  created hosted reviews, the unlisted-account denial, logout/CSRF behavior, browser-session survival
+  across restart, and live allowlist removal/restoration are still explicit pending drills.
 
 ## Rotation and rollback
 
