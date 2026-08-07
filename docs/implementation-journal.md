@@ -1,14 +1,16 @@
-# Build-along guide
+# Implementation journal
 
-The complete guided build lives at <https://learn.datalumina.com/docs/invoice-review>. This local guide records the first checkpoint represented by the `main` branch.
+This journal records the application from its minimal foundation through document processing,
+review workflows, Azure deployment, and backend-owned Microsoft identity.
 
-## Starter outcome
+## Foundation baseline
 
 The repository installs reproducibly, starts a minimal FastAPI service and React interface, and includes the business brief plus fictional source documents.
 
 ## Why this boundary exists
 
-The starter removes the completed workflow while preserving every prerequisite needed to build it. You begin with the user, the source documents, and explicit service boundaries instead of reverse-engineering a finished application.
+The initial baseline kept only the user, fictional source documents, locked environments, and
+explicit service boundaries. The later milestones below add the working application incrementally.
 
 ## Commands
 
@@ -36,18 +38,18 @@ cp frontend/.env.example frontend/.env
 ## What you should observe
 
 - `GET http://localhost:8000/health` returns `{"status":"ok"}`.
-- `http://localhost:5173` shows the Invoice Review starter screen.
+- `http://localhost:5173` shows the initial Invoice Review screen.
 - No Azure request occurs at this checkpoint.
 
-## Checkpoint
+## Verification record
 
 - [ ] Locked backend and frontend installs succeed.
 - [ ] Backend lint passes.
 - [ ] Frontend type-check, lint, and production build pass.
 - [ ] `./dev.sh` starts the backend and frontend together.
-- [ ] The health endpoint and starter screen load locally.
+- [ ] The health endpoint and initial screen load locally.
 
-Continue with the [online tutorial](https://learn.datalumina.com/docs/invoice-review).
+The next milestone validates the Azure OpenAI connection boundary.
 
 ## Azure OpenAI connection check
 
@@ -173,7 +175,7 @@ configured Azure deployment, and the subscription's pricing and retention settin
 The script writes no output files, so no local cleanup is needed. Use only the fictional
 corpus under `samples/generated/`.
 
-### Checkpoint
+### Verification record
 
 - [ ] The locked backend install succeeds with `pydantic-ai-slim[openai]==2.11.0`.
 - [ ] Ruff passes for `backend/app` and `playground`.
@@ -198,7 +200,7 @@ warn when primary confidence is below 80 percent; invoices also warn when the PO
 
 The GL step sends only normalized financial fields—not the source document, raw Azure response, or
 validation findings—to Azure OpenAI. Strict structured output selects one code from a fixed
-ten-account tutorial catalog and includes a confidence plus a short reason. Application code
+ten-account Northstar catalog and includes a confidence plus a short reason. Application code
 resolves the official account name from the catalog, so the model cannot create accounting policy
 or mark its suggestion as approved. Its service imports reusable prompt text from
 `app/services/prompts/gl_categorization.py` and supplies the catalog plus document fields as JSON.
@@ -242,7 +244,7 @@ document-analysis F0 rate interval. The script writes no output files, so no loc
 needed. Use only the fictional corpus under `samples/generated/`; provider pricing and retention
 settings still apply.
 
-### Checkpoint
+### Verification record
 
 - [ ] Ruff passes for the backend and playground scripts.
 - [ ] Invoices use `prebuilt-invoice`; the receipt uses `prebuilt-receipt`.
@@ -357,7 +359,7 @@ additional text-only Azure OpenAI call. All other API operations are local. Use 
 corpus, and delete each review with `DELETE /api/reviews/{id}` after the walkthrough when you do not
 want to retain its local history.
 
-### Checkpoint
+### Verification record
 
 - [ ] Ruff passes for `backend/app` and `playground`.
 - [ ] `/health` and `/docs` load without Azure credentials.
@@ -441,7 +443,7 @@ SQLite review row after the walkthrough, replace `REVIEW_ID` with the upload res
 curl -X DELETE http://localhost:8000/api/reviews/REVIEW_ID
 ```
 
-### Checkpoint
+### Verification record
 
 - [ ] The locked frontend install, TypeScript build, ESLint, and production build pass.
 - [ ] Missing or invalid `VITE_API_BASE_URL` fails clearly during application startup.
@@ -565,7 +567,7 @@ curl -X DELETE http://localhost:8000/api/reviews/REVIEW_ID
 This removes both the SQLite row and local source file. The generated email is never persisted, so
 it has no cleanup step.
 
-### Checkpoint
+### Verification record
 
 - [ ] Locked backend and frontend installs succeed without changing either lockfile.
 - [ ] Backend Ruff, frontend TypeScript, ESLint, production build, and `git diff --check` pass.
@@ -582,7 +584,7 @@ it has no cleanup step.
 
 ## Password-protected Azure container deployment
 
-> This checkpoint records the earlier shared-password deployment. The Microsoft-login slice below
+> This milestone records the earlier shared-password deployment. The Microsoft-login slice below
 > supersedes its password routes, cookies, secrets, and current operator commands.
 
 ### Outcome
@@ -604,7 +606,7 @@ Analytics, a Container Apps consumption environment, Key Vault, a user-assigned 
 Container App. The identity pulls the image and resolves versionless Key Vault secret references.
 SQLite and uploads retain their existing `backend/data/` location, mounted from the 5-GB file share.
 Single revision mode, one Uvicorn worker, and `minReplicas=1`/`maxReplicas=1` make the deployment's
-low-concurrency teaching boundary explicit. The Azure Files volume uses only Container Apps-supported
+low-concurrency deployment boundary explicit. The Azure Files volume uses only Container Apps-supported
 UID, GID, file-mode, directory-mode, strict-cache, and `nobrl` mount options. Disabling SMB byte-range
 lock requests is acceptable only for this enforced single-client test shape; never scale it out.
 
@@ -715,12 +717,12 @@ docs, OpenAPI, document access, unsafe-redirect rejection, logout, and password 
 The pre-rotation cookie returned `401` after the final deployment.
 
 A fictional upload survived a real revision restart with its database row and document hash intact.
-Live fictional provider checks covered classification, Document Intelligence extraction, independent
-review, deterministic validation, GL suggestion and selection, reviewer correction, approval,
+Live fictional provider checks covered classification, Document Intelligence extraction,
+deterministic validation, GL suggestion and selection, reviewer correction, approval,
 supplier-correction drafting, rejection, history, and deletion. Current-revision logs contained no
 runtime error lines or Key Vault secret values.
 
-### Checkpoint
+### Verification record
 
 - [x] Ruff, TypeScript, ESLint, frontend production build, both Bicep builds, shell syntax, and
   `git diff --check` pass without changing either dependency lockfile.
@@ -894,7 +896,7 @@ restart, and live allowlist removal/restoration. These remain unchecked even tho
 walkthrough passed. After those drills, the next implementation slice is explicit Outlook sending;
 inbox access and automatic ingestion remain later work.
 
-### Checkpoint
+### Verification record
 
 - [x] `msal==1.37.0`, `httpx==0.28.1`, and `cryptography==49.0.0` are exact direct pins and the
   locked install succeeds.
@@ -914,3 +916,33 @@ inbox access and automatic ingestion remain later work.
 - [ ] Live allowlist removal blocks API access after configuration reload on the deployed origin.
 - [ ] Hosted verification repeats the two-account, one-denied-account, and logout walkthrough from
   the allowlisted network.
+
+## Portfolio documentation and public branch
+
+### Outcome
+
+The portfolio branch presents the current application directly: the root README describes implemented
+behavior, identity/security boundaries, local setup, deployment, verification, and roadmap. Public
+documentation no longer depends on recording sequence or branch context. The chronological detail is
+retained in this engineering journal, while the unfinished Outlook work is reduced to a focused
+roadmap.
+
+### Why
+
+The working application had outgrown its minimal baseline documentation. A portfolio reader should
+see the deployed product and its engineering decisions first, with implementation history available
+as supporting evidence rather than the landing experience.
+
+### Changes
+
+- Reconciled product and pricing claims with the actual classification, extraction, validation, GL,
+  and correction-draft pipeline.
+- Updated project and agent references to the existing backend, frontend, authentication, and Azure
+  layout.
+- Removed copied Outlook prototype material after preserving its relevant lessons in the roadmap.
+
+### Verification record
+
+- [x] All tracked prose and docstrings pass the portfolio-language audit.
+- [x] Every tracked relative Markdown link resolves.
+- [ ] Locked backend/frontend checks, Bicep builds, shell syntax, and `git diff --check` pass.

@@ -14,7 +14,7 @@ BACKEND_DIRECTORY = Path(__file__).resolve().parents[1]
 
 @dataclass(frozen=True, slots=True)
 class AppConfig:
-    """Fixed Northstar tutorial policy that is not environment-specific."""
+    """Fixed Northstar finance policy that is not environment-specific."""
 
     expected_customer_name: str = "Northstar Facilities B.V."
     expected_customer_vat_id: str = "NL00449544B01"

@@ -1,52 +1,69 @@
 # Invoice Review agent instructions
 
-Read `docs/client-brief.md`, `docs/architecture.md`, and `docs/build-along.md` before changing the project.
+Read `docs/client-brief.md`, `docs/architecture.md`, and `docs/implementation-journal.md` before
+changing the project.
 
 ## Stack
 
 - Backend: Python 3.12+, uv, FastAPI, Pydantic v2, SQLAlchemy 2, SQLite.
 - Extraction: Azure AI Document Intelligence `prebuilt-invoice` and `prebuilt-receipt`.
-- Independent review and categorization: Azure OpenAI Responses API with Entra authentication and strict structured output.
+- AI behavior: Azure OpenAI Responses API for classification, GL suggestion, and correction-email
+  drafting with strict structured output.
+- Identity: confidential Microsoft authorization-code flow, exact email allowlist, opaque application
+  sessions, CSRF, and encrypted MSAL caches.
 - VAT checks: local EU structure/checksum validation with `python-stdnum`; no live VIES claim.
-- Frontend: Vite, React, TypeScript strict, Tailwind CSS, pnpm.
-- Verification: Ruff for backend; TypeScript, ESLint, production build, explicit live evaluators, and a manual browser walkthrough for the complete flow.
+- Frontend: Vite, React, strict TypeScript, Tailwind CSS, pnpm.
+- Hosting: one-worker/one-replica Azure Container App with Azure Files, Key Vault, ACR, and managed
+  identity.
 
 ## Boundaries
 
 - Azure SDK types stop in `backend/app/providers/azure_document_intelligence.py`.
-- OpenAI SDK types stop in the provider adapters under `backend/app/providers/`, including document review, GL suggestion, and correction-email drafting.
-- The document reviewer receives the original PDF/PNG/JPEG and returns classification plus provider-independent structured fields. Document Intelligence remains primary; deterministic merging only fills its missing fields and exposes provenance.
-- The GL categorizer receives normalized invoice fields only.
-- The GL catalog and selection validation live in `backend/app/accounting/`; model output never becomes business policy.
-- Business rules live in `backend/app/invoices/validation.py` and must be pure.
-- HTTP concerns live in `routes.py`; orchestration lives in `service.py`; SQLite access lives in `repository.py`.
-- Once those modules are introduced, settings are read only through `backend/app/config.py` and `frontend/src/lib/env.ts`.
-- Do not add auth, queues, workers, deployment, batch processing, email ingestion/sending, or accounting integrations.
-- Receipt processing uses the same normalized financial-document data and a separate deterministic policy. Live VIES registration lookup remains outside the build.
+- OpenAI SDK types stop in provider adapters under `backend/app/providers/`.
+- MSAL and Graph-specific response handling stop in `backend/app/providers/microsoft_identity.py`.
+- Azure OpenAI classifies documents and suggests GL accounts; Document Intelligence owns extracted
+  financial fields.
+- The GL catalog and selection validation live in `backend/app/accounting/`; model output never
+  becomes business policy.
+- Business rules live in `backend/app/invoices/validation.py` and remain pure.
+- HTTP concerns live in `routes.py`; orchestration lives in `service.py`; SQLite access lives in
+  `repository.py`.
+- Settings are read only through `backend/app/config.py` and `frontend/src/lib/env.ts`.
+- Every review/file operation remains owner-scoped and every mutation retains CSRF and exact-Origin
+  enforcement.
+- Outlook sending must be an explicit reviewer action and follow `docs/outlook-roadmap.md`. Inbox
+  ingestion, background workers, and accounting integrations remain out of scope.
 
 ## Dependencies
 
-- Never add a dependency without asking Dave first.
-- Every dependency must earn its place. If only a small function is needed, propose implementing that function locally instead.
-- Never run `uv add`, `pip install`, or `pnpm add` without explicit approval.
-- When proposing a package, give the exact pinned version and one sentence explaining why it is better than local code.
-- Pin direct dependencies exactly and commit `backend/uv.lock` and `frontend/pnpm-lock.yaml`.
-- Keep `[tool.uv] add-bounds = "exact"` and `exclude-newer = "7 days"` in `backend/pyproject.toml`.
-- Keep `savePrefix: ""`, `minimumReleaseAge: 10080`, and `minimumReleaseAgeStrict: true` in `frontend/pnpm-workspace.yaml`.
+- Never add a dependency without explicit repository-owner approval.
+- Propose the exact pinned version and explain why it is preferable to a small local implementation.
+- Pin direct dependencies exactly and commit `backend/uv.lock` or `frontend/pnpm-lock.yaml` with an
+  approved dependency change.
+- Keep `[tool.uv] add-bounds = "exact"` and `exclude-newer = "7 days"`.
+- Keep `savePrefix: ""`, `minimumReleaseAge: 10080`, and `minimumReleaseAgeStrict: true`.
 - Install with `uv sync --locked` and `pnpm install --frozen-lockfile`.
-- Commands that must only run the existing backend environment use `uv run --locked --no-sync`.
-- A cooldown exception requires explicit approval, a package/version-specific scope, and an adjacent explanation.
+- Commands that must use the existing backend environment run with `uv run --locked --no-sync`.
 
-## Teaching guide
+## Documentation
 
-Update `docs/build-along.md` in the same commit as every working slice. Include the outcome, why, exact commands, observable result, and checkpoint.
+Update `docs/implementation-journal.md` with meaningful working slices, including the outcome,
+important decisions, verification, and operational changes. Keep the README focused on current
+product behavior rather than chronological implementation detail.
 
-## Verification policy
+## Verification
 
-- Do not add automated test suites, `tests/` directories, or `*.test.*` files to this end-to-end teaching project.
-- Keep verification proportional and demo-oriented: verify locked installs on the starter; as code is added, lint the backend, type-check/lint/build the frontend, exercise the fictional corpus evaluators when cloud usage is intended, and manually walk through the user story in the browser.
-- Keep deterministic business rules and provider boundaries explicit and easy to inspect even though they are not backed by a committed unit-test suite.
+- Backend: Ruff over `backend/app`, `playground`, and `services`.
+- Frontend: TypeScript, ESLint, and a production Vite build.
+- Infrastructure: both Bicep builds and both deployment-script syntax checks.
+- Provider behavior: explicit fictional-corpus evaluators only when live Azure usage is intended.
+- Product behavior: a manual browser walkthrough for authentication, upload, processing, review,
+  correction, decisions, history, ownership, and logout.
+- The repository does not currently contain a committed automated test suite. New feature work may
+  add focused tests when their framework/dependencies are explicitly approved.
 
 ## Secrets and data
 
-Never commit `.env`, Azure keys, uploaded invoices, private documents, or SQLite databases. Generated samples must contain only fictional data.
+Never commit `.env`, Azure keys, Microsoft credentials, uploaded invoices, private documents,
+SQLite databases, tokens, browser state, or screenshots containing personal account information.
+Generated samples and portfolio images must contain only fictional data.

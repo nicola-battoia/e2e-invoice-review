@@ -1,42 +1,62 @@
-# Target architecture
+# Architecture
 
-Invoice Review will be built as a small local full-stack application. The learner starter intentionally contains only a FastAPI health endpoint and a React landing screen.
+Invoice Review is a small full-stack application with explicit provider, policy, persistence, and
+identity boundaries. Local development runs separate Vite and FastAPI processes; the deployed form
+serves the compiled React assets and API from one Azure Container App.
 
-## Intended boundaries
+## Application boundaries
 
-- Provider adapters normalize Azure responses before data reaches the domain.
-- Deterministic invoice and receipt rules remain separate from model extraction.
-- Routes own HTTP concerns, a service owns orchestration, and a repository owns SQLite access.
-- Environment values are read through one backend settings module and one frontend environment module.
+- Provider adapters normalize Azure, OpenAI, MSAL, and Graph responses before data reaches the
+  application services.
+- Azure OpenAI classifies the uploaded document and suggests a GL account from normalized fields.
+- Azure AI Document Intelligence extracts invoice or receipt fields and retains source evidence.
+- Deterministic invoice and receipt policies remain separate from AI behavior.
+- Routes own HTTP concerns, services own orchestration, and repositories own SQLite access.
 - Microsoft credentials and delegated tokens remain in the backend; React receives only ordinary
   user/session status and a session-bound CSRF value.
-- Every review lookup and source-file access is scoped by the current stable Microsoft user.
-- A person approves, rejects, or requests a supplier correction after seeing evidence and uncertainty.
+- Every review lookup, duplicate check, and source-file access is scoped by the stable Microsoft user.
+- A person approves, rejects, or requests a correction after reviewing evidence and uncertainty.
 
-## Target flow
+## System flow
 
 ```mermaid
 flowchart LR
     user[Finance administrator] --> identity[Microsoft personal-account login]
     identity --> allowlist[Exact configured email allowlist]
     allowlist --> ui[React review UI]
-    ui -->|HttpOnly session plus CSRF| api[FastAPI]
+    ui -->|HttpOnly session and CSRF| api[FastAPI]
     api --> auth[(Users, sessions, encrypted MSAL cache)]
-    api --> providers[Azure provider adapters]
-    providers --> normalized[Normalized document data]
+    api --> classification[Azure OpenAI classification]
+    api --> extraction[Document Intelligence extraction]
+    extraction --> normalized[Normalized financial data]
     normalized --> rules[Deterministic finance rules]
+    normalized --> gl[Catalog-backed GL suggestion]
     rules --> db[(SQLite)]
+    gl --> db
     db -->|Owner-scoped reviews and files| ui
 ```
 
-## Starter checkpoint
+## Runtime profiles
 
-The backend exposes `GET /health`, the frontend renders the starter screen, the fictional corpus is available under `samples/`, and no completed review workflow exists on `main`.
+### Local
 
-## Deployed checkpoint
+- Vite runs at `http://localhost:5173` and proxies API requests to FastAPI at port 8000.
+- SQLite and uploads live under ignored `backend/data/`.
+- The Microsoft callback returns to localhost and cookies are non-secure for local HTTP only.
 
-As of 2026-08-07, the existing Azure Container App runs the backend-owned Microsoft-login and
-owner-scoped review architecture above. The earlier shared-password runtime has been replaced;
-Azure ingress remains restricted to the operator network as an additional boundary. Azure Files
-persists schema-versioned SQLite data, encrypted per-user MSAL caches, opaque application sessions,
-and owner-scoped uploads across revisions. Outlook sending remains a later explicit-action slice.
+### Azure
+
+- One Linux/AMD64 image contains the compiled frontend and FastAPI runtime.
+- Azure Container Apps remains at one worker and one replica while SQLite uses Azure Files.
+- A managed identity pulls from ACR and resolves Key Vault secret references.
+- The Microsoft callback and frontend origin use the exact Container App HTTPS origin.
+- The operator-network ingress allowlist remains an additional restriction, not application identity.
+- Production API documentation is disabled while `/health` and the React login shell remain public
+  inside the allowed network.
+
+## Current scope
+
+Document Intelligence is the sole financial-field extractor. Azure OpenAI is used for document
+classification, GL suggestion, and correction-email drafting; it does not independently extract and
+merge a second field set. Correction-email output is read-only text for copy/paste. Outlook sending,
+mailbox reading, background processing, and accounting integrations remain roadmap items.

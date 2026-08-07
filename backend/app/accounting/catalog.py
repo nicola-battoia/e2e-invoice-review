@@ -1,4 +1,4 @@
-"""Fixed, realistic general-ledger catalog for the tutorial application."""
+"""Fixed, realistic general-ledger catalog for the demonstration application."""
 
 from enum import StrEnum
 

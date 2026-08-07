@@ -1,41 +1,100 @@
 # Invoice Review
 
-This is the clean starter for an end-to-end invoice and receipt review application. You will build a workflow for Northstar Facilities B.V. that combines Azure document extraction, deterministic finance rules, SQLite persistence, and a human review interface.
+Invoice Review is a human-in-the-loop web application for processing multilingual supplier invoices
+and expense receipts. It combines Azure document extraction, deterministic finance controls,
+catalog-backed GL suggestions, and an evidence-first React review workspace.
 
-> You are on `main`, the learner starter. Active work is visible on `development`; the reviewed finished application is on `solution`.
+The application is built around the fictional company Northstar Facilities B.V. All committed
+documents and screenshots use generated demonstration data.
 
-Tutorial: <https://learn.datalumina.com/docs/invoice-review>
+## What it does
 
-## What is included
+- Accepts one PDF, PNG, JPG, or JPEG up to 4 MB.
+- Classifies invoices and receipts with Azure OpenAI structured output.
+- Extracts financial fields with Azure AI Document Intelligence.
+- Applies deterministic invoice and receipt policies for VAT structure, totals, required fields,
+  duplicates, and approval readiness.
+- Suggests a validated Northstar GL account while leaving the final choice to the reviewer.
+- Preserves source evidence, confidence, issues, and reviewer corrections in an editable workspace.
+- Supports approval, rejection, history, deletion, and supplier correction-email drafting.
+- Uses backend-owned Microsoft login with an exact email allowlist and per-user review/file isolation.
 
-- The client brief and target architecture
-- A fictional 13-document multilingual corpus
-- Safe environment templates
-- Exact dependency pins and lockfiles
-- Backend and frontend project configuration
+Correction emails are drafts only. The current application never sends email or reads a mailbox.
 
-Application code is intentionally absent. The tutorial builds the backend and frontend from this starting point.
+## Review workflow
 
-## Prerequisites
+1. Sign in with an allowed personal Microsoft account.
+2. Select and preview a fictional invoice or receipt.
+3. Upload the document, then explicitly start analysis.
+4. Review extracted fields beside the source document and inspect deterministic policy findings.
+5. Correct fields when needed and confirm a catalog-backed GL account.
+6. Approve, reject, or generate a supplier-safe correction draft.
+7. Reopen or delete the owner-scoped review from history.
+
+```text
+uploaded -> processing -> ready -> approved
+                |           |
+                v           v
+              failed      rejected
+```
+
+## Architecture
+
+```mermaid
+flowchart LR
+    user[Finance reviewer] --> login[Microsoft personal-account login]
+    login --> allowlist[Exact configured allowlist]
+    allowlist --> react[React review workspace]
+    react -->|Session cookie and CSRF| api[FastAPI]
+    api --> identity[(Users, sessions, encrypted MSAL caches)]
+    api --> openai[Azure OpenAI]
+    api --> document[Azure Document Intelligence]
+    api --> rules[Deterministic finance rules]
+    rules --> storage[(SQLite and owner-scoped files)]
+    storage --> react
+```
+
+Azure SDK response types stop at provider adapters. Routes own HTTP behavior, services own workflow
+orchestration, repositories own SQLite access, and finance policy remains pure Python. See
+[the architecture reference](docs/architecture.md) for the complete boundary map.
+
+## Identity and security
+
+- Microsoft authorization-code flow runs entirely in FastAPI through a confidential Entra app.
+- Users are identified by validated issuer and subject claims; email is admission/display data.
+- Session, CSRF, and OAuth transaction identifiers are random values stored only as SHA-256 hashes.
+- MSAL flows and per-user token caches are encrypted at rest with Fernet authenticated encryption.
+- Every review and document lookup is scoped by both user ID and review ID; cross-user IDs return
+  `404`.
+- Mutations require the session-bound CSRF value and an exact configured `Origin`.
+- Production cookies are `Secure`, `HttpOnly`, `SameSite=Lax`, and scoped to `/api`.
+- The deployed Container App also retains a network-level IPv4 allowlist as defense in depth.
+
+## Technology
+
+| Area | Stack |
+| --- | --- |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS |
+| Backend | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 |
+| Storage | SQLite and owner-scoped local/Azure Files uploads |
+| Extraction | Azure AI Document Intelligence |
+| AI services | Azure OpenAI Responses API with strict structured output |
+| Identity | MSAL, Microsoft Graph `/me`, encrypted backend token caches |
+| Hosting | Azure Container Apps, ACR, Key Vault, managed identity, Azure Files |
+
+## Local development
+
+Requirements:
 
 - Python 3.12 or newer
-- uv
+- [uv](https://docs.astral.sh/uv/)
 - Node.js 22 or newer
 - pnpm 11
+- An Azure Document Intelligence resource
+- An Azure OpenAI deployment
+- A confidential personal-account Entra application
 
-## Install
-
-```bash
-cd backend
-uv sync --locked
-
-cd ../frontend
-pnpm install --frozen-lockfile
-```
-
-Copy `backend/.env.example` to `backend/.env` and `frontend/.env.example` to `frontend/.env` when the tutorial reaches environment configuration. The backend file contains only Azure provider configuration; the frontend file contains `VITE_API_BASE_URL`. Add real Azure values only when the provider stages require them.
-
-## Verify the starter installation
+Install the locked environments:
 
 ```bash
 cd backend
@@ -45,24 +104,67 @@ cd ../frontend
 pnpm install --frozen-lockfile
 ```
 
-## Choose a branch
-
-- `main`: clone this branch to follow the tutorial from the prepared starting point.
-- `development`: inspect the public working branch and later experiments.
-- `solution`: inspect the reviewed end product.
-
-To switch to the finished application:
+Copy the ignored environment templates and add your own Azure/Microsoft configuration:
 
 ```bash
-git switch solution
+cp backend/.env.example backend/.env
+cp frontend/.env.example frontend/.env
 ```
 
-Start with [the client brief](docs/client-brief.md), then follow the [complete tutorial](https://learn.datalumina.com/docs/invoice-review).
+Start both development servers from the repository root:
 
-## Azure test deployment
+```bash
+./dev.sh
+```
 
-The completed application can be built as one Microsoft-authenticated Azure Container Apps image
-with an exact account allowlist and mandatory IPv4 ingress allowlist. See the [Azure deployment runbook](services/azure/README.md) for
-the infrastructure, prerequisites, exact Azure CLI workflow, verification, rotation, rollback, and
-cleanup instructions. The deployment reuses the existing Azure AI resources and is intentionally a
-single-replica teaching setup, not a production hosting architecture.
+The frontend runs at `http://localhost:5173` and the API at `http://localhost:8000`.
+
+## Verification
+
+```bash
+cd backend
+uv run --locked --no-sync ruff check app ../playground ../services
+
+cd ../frontend
+pnpm exec tsc -b --pretty false
+pnpm lint
+pnpm build
+
+cd ..
+az bicep build --file services/azure/foundation.bicep --stdout >/dev/null
+az bicep build --file services/azure/application.bicep --stdout >/dev/null
+bash -n services/azure/deploy.sh
+bash -n services/azure/provision-microsoft-auth.sh
+git diff --check
+```
+
+Live Azure evaluators under `playground/` use the fictional corpus and can make billable provider
+calls. The complete application flow is also verified manually in the browser.
+
+## Deployment
+
+The deployed demonstration runs as one immutable container image in Azure Container Apps. It uses
+one worker and one replica because SQLite is persisted on Azure Files. Key Vault supplies provider
+and Microsoft secrets through managed-identity references.
+
+The hosted origin is intentionally restricted to the operator network, so it is not published as a
+public demo link. The [Azure deployment runbook](services/azure/README.md) records provisioning,
+migration, verification, rotation, and rollback.
+
+## Documentation
+
+- [Client and finance policy](docs/client-brief.md)
+- [Architecture](docs/architecture.md)
+- [API and lifecycle reference](docs/api-layer.md)
+- [Implementation journal](docs/implementation-journal.md)
+- [Azure pricing assumptions](docs/pricing.md)
+- [Outlook integration roadmap](docs/outlook-roadmap.md)
+- [Repository structure](PROJECT_STRUCTURE.md)
+
+## Project status
+
+Microsoft login, per-user ownership, document processing, validation, GL suggestion, review decisions,
+history, correction drafting, and the Azure deployment are implemented. The next product slice is an
+explicit, idempotent Outlook send action using the current user's delegated `Mail.Send` permission.
+Inbox reading, automatic ingestion, queues, and accounting-system integrations remain outside the
+current application.

@@ -12,11 +12,15 @@ subscription grants, and exchange rate. Microsoft publishes current service pric
 | --- | --- | ---: | ---: |
 | Azure resource group | Platform container | €0 | €0 |
 | Azure Document Intelligence | F0 in West Europe | €0 | First 500 analyzed pages per month are free |
-| Azure OpenAI `gpt-5.6-terra` | Global Standard in Sweden Central | $0 | Two token-metered calls per upload; an optional third call only when a correction email is requested |
+| Azure OpenAI `gpt-5.6-terra` | Global Standard in Sweden Central | $0 | Two token-metered calls per processed upload; an optional third call only when a correction email is requested |
 | FastAPI, React, SQLite, uploaded files | Developer machine | No Azure charge | Local resources only |
 | Deployment resources | Not created until `services/azure/deploy.sh` runs | €0 | See the hosting profile below |
 
-The public short-context meters used here are $2.50 per million input tokens and $15.00 per million output tokens. The recognition/review call sends the source PDF, PNG, or JPEG to Azure OpenAI. It classifies the document and can supplement fields left empty by Document Intelligence. The GL suggestion sends only normalized fields and the fixed account catalog. A correction-email request sends normalized fields plus supplier-fixable issues, not the source file.
+The public short-context meters used here are $2.50 per million input tokens and $15.00 per million
+output tokens. The classification call sends the source PDF, PNG, or JPEG to Azure OpenAI and
+returns only the supported document type. The GL suggestion sends normalized Document Intelligence
+fields and the fixed account catalog. A correction-email request sends normalized fields plus
+supplier-fixable issues, not the source file.
 
 F0 processes up to 500 pages per month. Each request is limited to the first two pages, 4 MB, and one analyze transaction per second. Azure bills Document Intelligence by pages analyzed, not by files or requests. See Microsoft's [billing and service-limit documentation](https://learn.microsoft.com/azure/ai-services/document-intelligence/service-limits?view=doc-intel-4.0.0#billing).
 
@@ -40,7 +44,7 @@ Azure Container Apps currently includes a subscription-wide monthly grant of 180
 billed at the reduced idle rate only while it satisfies Azure's idle thresholds; startup and request
 handling are active usage. See the [Container Apps pricing page](https://azure.microsoft.com/pricing/details/container-apps/).
 
-ACR Basic includes 10 GB of registry storage, which is ample for the first teaching images, but old
+ACR Basic includes 10 GB of registry storage, which is ample for the application images, but old
 Git-SHA tags accumulate until explicitly removed. See [ACR pricing](https://azure.microsoft.com/pricing/details/container-registry/).
 Azure Files bills the logical stored data and file operations; see [Azure Files pricing](https://azure.microsoft.com/pricing/details/storage/files/).
 Every authenticated Key Vault REST call is an operation; see [Key Vault pricing](https://azure.microsoft.com/pricing/details/key-vault/).
@@ -61,19 +65,20 @@ The evaluator sends 12 invoices to `prebuilt-invoice` and one fuel receipt to `p
 
 One run uses 2.8% of the F0 allowance. In an otherwise unused month it fits 35 complete runs (490 pages), with ten pages left. Single-document checks and UI uploads consume the same allowance. F0 has no paid overage: after its quota is exhausted, use S0 or wait for the monthly reset.
 
-## Cost of the complete hybrid evaluation
+## Cost of a complete-application evaluation
 
-The extraction evaluator does not call Azure OpenAI. Running all 13 documents through the complete application makes two model calls per document:
+The extraction evaluator does not call Azure OpenAI. If all 13 committed documents are processed
+through the complete application, each document makes two model calls:
 
-1. Recognition and independent extraction: at most 8,000 input and 500 output tokens per document.
+1. Document classification: at most 8,000 input and 500 output tokens per document.
 2. GL suggestion: at most 2,000 input and 100 output tokens per document.
 
 For PDFs, the Responses API includes extracted text and page images in model context, so exact token usage varies with the document. Microsoft describes this in [PDF input for the Responses API](https://learn.microsoft.com/en-gb/azure/foundry/openai/how-to/responses?tabs=python-key#pdf-files). These are transparent planning envelopes, not fixed transaction prices.
 
 ```text
-recognition/review input:  13 × 8,000 = 104,000 × $2.50 / 1M = $0.2600
-recognition/review output: 13 ×   500 =   6,500 × $15.00 / 1M = $0.0975
-recognition/review total                                      = $0.3575
+classification input:  13 × 8,000 = 104,000 × $2.50 / 1M = $0.2600
+classification output: 13 ×   500 =   6,500 × $15.00 / 1M = $0.0975
+classification total                                      = $0.3575
 
 GL input:                 13 × 2,000 = 26,000 × $2.50 / 1M = $0.0650
 GL output:                13 ×   100 =  1,300 × $15.00 / 1M = $0.0195

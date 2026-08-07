@@ -2,7 +2,7 @@
 
 ## What this project does
 
-Invoice Review is a small full-stack teaching application for reviewing one supplier invoice or
+Invoice Review is a small full-stack application for reviewing one supplier invoice or
 expense receipt at a time. It is built for the fictional company Northstar Facilities B.V.
 
 A finance reviewer can upload a PDF or image, run an Azure-backed analysis, inspect and correct the
@@ -50,7 +50,7 @@ the stored result and does not repeat paid provider calls.
 e2e-invoice-review/
 ├── backend/       FastAPI application, business rules, Azure adapters, and SQLite access
 ├── frontend/      React single-page review interface and typed API client
-├── docs/          Product brief, architecture, API, tutorial, and pricing documentation
+├── docs/          Product, architecture, API, engineering-history, roadmap, and pricing references
 ├── playground/    Explicit live Azure checks and fictional-corpus evaluators
 ├── samples/       Fictional multilingual invoices, receipt, and expected-result manifest
 ├── services/      Container entrypoint, Docker image, and Azure Container Apps deployment
@@ -115,16 +115,14 @@ server validation and lifecycle state remain authoritative.
 
 ### `docs/`
 
-This folder explains the product and its teaching path:
+This folder explains the product, implementation, and operations:
 
 - `client-brief.md` defines the fictional company, user story, policy, and intended scope.
-- `architecture.md` gives the original target boundaries and high-level flow.
+- `architecture.md` records the current boundaries, system flow, and runtime profiles.
 - `api-layer.md` is the detailed current API and review-lifecycle reference.
-- `build-along.md` records implementation checkpoints, commands, expected results, and deployment.
+- `implementation-journal.md` records implementation milestones, commands, results, and deployment.
 - `pricing.md` explains Azure provider and hosting cost assumptions.
-
-Some documents preserve starter or target-state wording. The current source code is the authority
-for implemented behavior; see **Current implementation note** below.
+- `outlook-roadmap.md` separates completed identity work from future email capabilities.
 
 ### `playground/`
 
@@ -155,7 +153,7 @@ This folder adds an optional Azure-hosted test deployment without changing the l
 - `azure/deploy.sh` validates inputs and a clean Git state, stores secrets, builds or reuses an
   immutable image, deploys a new revision, and waits for it to become healthy.
 
-The hosted setup is intentionally a low-concurrency teaching deployment. SQLite is mounted on Azure
+The hosted setup is intentionally a low-concurrency demonstration deployment. SQLite is mounted on Azure
 Files and must not be scaled beyond its single-worker, single-replica design.
 
 ## Local and cloud boundaries
@@ -172,20 +170,15 @@ Files and must not be scaled beyond its single-worker, single-replica design.
 - Local and hosted FastAPI use the same backend-owned Microsoft login. The hosted IP restriction
   remains an additional network boundary rather than user identity.
 
-## Current implementation note
+## Current implementation scope
 
-The client brief and some teaching/pricing text describe a target design with an independent Azure
-OpenAI field extraction and a deterministic merge that fills gaps left by Document Intelligence.
-That reviewer/merge step is not present in the current source tree. In the code as it stands,
-normalized financial fields come only from Document Intelligence; Azure OpenAI is used for document
-classification, GL suggestion, and optional correction-email drafting.
-
-The root README retains starter-branch teaching wording, but this checkout contains the completed
-backend, frontend, deployment, and Microsoft-login implementation.
+Normalized financial fields come from Document Intelligence. Azure OpenAI is used for document
+classification, GL suggestion, and optional correction-email drafting. The application does not
+perform a second LLM extraction/merge and does not send or ingest email.
 
 ## Verification approach
 
-This teaching project deliberately has no committed automated test suite. Normal verification is:
+The repository does not currently have a committed automated test suite. Normal verification is:
 
 - Ruff for `backend/app`, `playground`, and `services` Python code.
 - TypeScript checking, ESLint, and a production Vite build for the frontend.

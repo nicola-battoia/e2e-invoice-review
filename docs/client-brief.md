@@ -6,7 +6,8 @@ Northstar Facilities B.V. is a fictional facilities-management company based in 
 
 Maya works in finance and administration. Supplier invoices and employee expense receipts arrive as digital PDFs, scans, screenshots, and phone photos. They may be written in English, Dutch, German, or French. Before a document enters bookkeeping, Maya needs to know what it is, confirm the important values, check VAT and totals, and assign the correct account.
 
-All product copy, source code, documentation, and teaching content is English. Only the example supplier documents vary in language.
+All product copy, source code, and documentation is English. Only the fictional supplier documents
+vary in language.
 
 ## User story
 
@@ -21,8 +22,7 @@ uploaded files.
 - One PDF or image per upload, with a 4 MB limit.
 - Automatic invoice/receipt recognition with strict Azure OpenAI output.
 - Azure AI Document Intelligence `prebuilt-invoice` and `prebuilt-receipt` extraction.
-- An independent Azure OpenAI extraction of the same PDF/PNG/JPEG.
-- A deterministic merge that keeps Document Intelligence values and fills only its missing fields from the LLM, with visible provenance and conflicts.
+- Source evidence and confidence retained from Document Intelligence for reviewer inspection.
 - Invoice supplier/customer details and VAT IDs, dates, PO, currency, and totals.
 - Receipt merchant, transaction date, expense category, subtotal, VAT, and total.
 - Offline EU invoice VAT format/checksum validation plus receipt VAT-total reconciliation.
@@ -49,4 +49,6 @@ A receipt records an expense that was already paid, so it does not need an invoi
 
 A valid selected Northstar GL account is also required for approval. The model may suggest one, but Maya remains responsible for the selection.
 
-Document Intelligence stays primary. An LLM value can fill a missing field, but it cannot replace a conflicting primary value, validate VAT, or decide approval. Maya sees where every fallback came from.
+Document Intelligence owns the extracted financial fields. Azure OpenAI classifies the document,
+suggests a catalog-backed GL account, and can draft correction text, but it cannot validate VAT,
+decide approval, or silently replace reviewer decisions.

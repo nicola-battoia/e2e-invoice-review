@@ -1,6 +1,7 @@
 # Playground agent instructions
 
-Read [../AGENTS.md](../AGENTS.md) first. Playground scripts are explicit live evaluators and provider checks. They run outside `backend/` but import the application package from there.
+Read [../AGENTS.md](../AGENTS.md) first. Playground scripts are explicit live evaluators and provider
+checks. They run outside `backend/` but import the application package from there.
 
 ## Running scripts
 
