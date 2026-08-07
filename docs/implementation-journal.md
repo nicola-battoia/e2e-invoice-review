@@ -940,9 +940,13 @@ as supporting evidence rather than the landing experience.
 - Updated project and agent references to the existing backend, frontend, authentication, and Azure
   layout.
 - Removed copied Outlook prototype material after preserving its relevant lessons in the roadmap.
+- Captured a sanitized deployed-application gallery with the fictional happy-path and total-mismatch
+  documents, then deleted both hosted reviews and signed out.
 
 ### Verification record
 
 - [x] All tracked prose and docstrings pass the portfolio-language audit.
 - [x] Every tracked relative Markdown link resolves.
-- [ ] Locked backend/frontend checks, Bicep builds, shell syntax, and `git diff --check` pass.
+- [x] The gallery contains only generated demonstration data and no account details, review IDs,
+  browser chrome, Azure identifiers, or private files.
+- [x] Locked backend/frontend checks, Bicep builds, shell syntax, and `git diff --check` pass.

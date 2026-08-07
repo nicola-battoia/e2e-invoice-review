@@ -7,6 +7,24 @@ catalog-backed GL suggestions, and an evidence-first React review workspace.
 The application is built around the fictional company Northstar Facilities B.V. All committed
 documents and screenshots use generated demonstration data.
 
+## Product walkthrough
+
+### Microsoft identity gate
+
+![Signed-out Microsoft login gate for Invoice Review](docs/assets/microsoft-login.png)
+
+### Evidence-first validation review
+
+The review workspace keeps deterministic findings, normalized fields, source evidence, and the
+catalog-backed GL suggestion together. This fictional invoice deliberately contains a total
+mismatch.
+
+![Invoice review with a deterministic total mismatch, extracted source evidence, and a GL suggestion](docs/assets/validation-review.png)
+
+### Review history
+
+![Review history with one rejected and one approved fictional invoice](docs/assets/review-history.png)
+
 ## What it does
 
 - Accepts one PDF, PNG, JPG, or JPEG up to 4 MB.
