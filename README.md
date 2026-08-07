@@ -27,6 +27,21 @@ mismatch.
 
 ![Invoice review with a deterministic total mismatch, extracted source evidence, and a GL suggestion](docs/assets/validation-review.png)
 
+### AI-assisted supplier correction
+
+When a deterministic finding requires supplier action, the reviewer can ask Azure OpenAI to turn
+the normalized invoice fields and eligible issue into a correction-email draft. The source document
+is not sent to the drafting step, and the reviewer remains in control of the GL choice and final
+decision.
+
+![Reviewer decision panel with an available Generate correction email action](docs/assets/correction-email-action.png)
+
+The generated result is read-only and ready to copy. It names the fictional supplier, explains the
+EUR 4.00 total discrepancy, and requests a reconciled replacement invoice. The application neither
+stores nor sends the draft.
+
+![AI-generated read-only supplier correction email for a fictional invoice total mismatch](docs/assets/correction-email-draft.png)
+
 ### Review history
 
 ![Review history with one rejected and one approved fictional invoice](docs/assets/review-history.png)

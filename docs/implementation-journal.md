@@ -992,3 +992,29 @@ were already implemented.
 - [x] A personal Microsoft account completes login, receives an owner-scoped workspace, and can log
   out back to the signed-out gate. A separate ACR task (`cg6`) also reached `/health`, independently
   confirming that the former operator-network restriction is gone.
+
+## Portfolio correction-email gallery
+
+### Outcome
+
+The README product walkthrough now shows the complete supplier-correction feature: a review with a
+supplier-fixable deterministic issue exposes **Generate correction email**, and the resulting
+Azure OpenAI draft presents a read-only recipient, subject, body, and Copy action. The accompanying
+copy states explicitly that the application does not persist or send the draft.
+
+### Hosted capture
+
+- Processed committed fictional sample `08-en-total-mismatch.pdf` in the public Container App.
+- Confirmed `invoice_total_mismatch` made the review eligible for supplier correction.
+- Generated a live draft that reconciled EUR 100.00 subtotal plus EUR 21.00 VAT against the stated
+  EUR 125.00 total and requested correction of the EUR 4.00 difference.
+- Cropped the authenticated frames to exclude the account header, browser chrome, review ID, Azure
+  identifiers, and any non-fictional information.
+- Closed the draft, deleted the temporary review and its source file through History, confirmed the
+  empty state, and signed out.
+
+### Verification record
+
+- [x] Both new assets are valid PNG files and contain only fictional portfolio data.
+- [x] Every tracked relative Markdown link resolves and the portfolio-language audit remains clean.
+- [x] Frontend TypeScript, ESLint, production build, and `git diff --check` pass.
