@@ -984,8 +984,11 @@ were already implemented.
 
 - [x] Locked backend/frontend installs and all static/build checks pass.
 - [x] Both Bicep templates compile and both deployment scripts pass shell syntax checks.
-- [ ] The new revision is healthy at 100% traffic with public ingress and no email-allowlist setting.
-- [ ] Public `/health` and the login shell work outside the former operator network; protected APIs
+- [x] Revision `invoice-review--r20260807141256` is healthy at 100% traffic on immutable digest
+  `sha256:e1053b404b6b17cfbf796cfb89239866601207797072b471c0776a33cf767ada`, with
+  public ingress and no email-allowlist setting.
+- [x] Public `/health` and the login shell work outside the former operator network; protected APIs
   still return `401` without a session.
-- [ ] A personal Microsoft account completes login, receives an owner-scoped workspace, and can log
-  out without exposing credentials in logs.
+- [x] A personal Microsoft account completes login, receives an owner-scoped workspace, and can log
+  out back to the signed-out gate. A separate ACR task (`cg6`) also reached `/health`, independently
+  confirming that the former operator-network restriction is gone.

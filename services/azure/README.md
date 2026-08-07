@@ -4,12 +4,12 @@ This deployment serves the compiled React login shell and protected FastAPI API 
 App. Azure ingress is publicly reachable over HTTPS, and backend-owned Microsoft login accepts any
 personal Microsoft account while keeping reviews and files owner-scoped.
 
-**Status (2026-08-07):** Microsoft login is deployed to the existing Container App and has replaced
-the shared-password runtime. The current cleanup revision is `invoice-review--r20260807101030`, at
-100% traffic on image digest
-`sha256:bea8b7fa4ebba1226be856c7ec81128154ccdb3dc69019c533b64b6d7b6be9a7`.
-That revision records the earlier restricted deployment; the public-access rollout is recorded
-below. Outlook sending is not implemented.
+**Status (2026-08-07):** The public portfolio revision
+`invoice-review--r20260807141256` is healthy at 100% traffic on image digest
+`sha256:e1053b404b6b17cfbf796cfb89239866601207797072b471c0776a33cf767ada`.
+Microsoft login has replaced the shared-password runtime, any personal Microsoft account may sign
+in, and there is no Container App IP restriction or application email allowlist. Outlook sending is
+not implemented.
 
 ## Runtime shape
 
@@ -207,6 +207,25 @@ accounts:
 - A newly introduced personal Microsoft account receives an isolated empty workspace.
 - Logout revokes the session; a restart retains valid sessions and encrypted token caches.
 - Consent lists `User.Read` and `Mail.Send` only, and the application exposes no send action.
+
+## Recorded public production result — 2026-08-07
+
+- Commit `c983349` passed the locked backend/frontend installs, Ruff, TypeScript, ESLint, production
+  frontend build, both Bicep builds, both shell syntax checks, and `git diff --check`.
+- Revision `invoice-review--r20260807141256` is healthy at 100% traffic on immutable image digest
+  `sha256:e1053b404b6b17cfbf796cfb89239866601207797072b471c0776a33cf767ada`, with one
+  Uvicorn worker and one Container App replica.
+- The live template reports an empty `ipSecurityRestrictions` array and contains no
+  `MICROSOFT_ALLOWED_EMAILS` environment variable. All review/file authorization remains
+  owner-scoped after login.
+- `/health` and the login shell return `200`, while `/api/session` returns `401` without an
+  application session. A separate ACR task (`cg6`) reached `/health` successfully from outside the
+  former operator network.
+- The hosted personal-account flow completed through Microsoft, opened the authenticated workspace,
+  and logout revoked the application session and returned the browser to the signed-out gate.
+- The Entra registration remains `PersonalMicrosoftAccount`, so the open admission policy covers
+  personal Microsoft accounts rather than organization-managed work or school accounts. Delegated
+  consent remains limited to `User.Read` and `Mail.Send`.
 
 ## Recorded restricted production result — 2026-08-07
 
